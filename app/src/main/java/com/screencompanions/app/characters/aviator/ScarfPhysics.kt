@@ -27,28 +27,44 @@ class ScarfPhysics(
 
     private val ribbonPath = Path()
     private val shadePath = Path()
+    private val highlightPath = Path()
+    private val creasePath = Path()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#E63946")
+        color = Color.parseColor("#DC2F2F")
     }
 
     private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#B81D2A")
+        color = Color.parseColor("#9B191D")
+    }
+
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#F46060")
+    }
+
+    private val creasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#781115")
     }
 
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#1F2430")
+        color = Color.parseColor("#1C1A19")
     }
 
     fun reset() {
         initialized = false
         ribbonPath.reset()
         shadePath.reset()
+        highlightPath.reset()
+        creasePath.reset()
     }
 
     fun snapToAnchor(anchorX: Float, anchorY: Float, trailingDir: Int, segmentLengthPx: Float) {
@@ -72,7 +88,7 @@ class ScarfPhysics(
         density: Float,
         scale: Float,
         windStrengthDpPerSec: Float = 44f,
-        segmentLengthDp: Float = 4.4f
+        segmentLengthDp: Float = 4.5f
     ) {
         val unit = density.coerceAtLeast(1f) * scale
         val segLen = (segmentLengthDp * unit).coerceAtLeast(2f)
@@ -95,7 +111,7 @@ class ScarfPhysics(
         val subDt = dt / steps
 
         val windPushPx = dir * windStrengthDpPerSec * unit * subDt
-        val gentleGravityPx = 14f * unit * subDt
+        val gentleGravityPx = 13f * unit * subDt
 
         repeat(steps) {
             nodeX[0] = anchorX
@@ -111,7 +127,7 @@ class ScarfPhysics(
                 prevY[i] = nodeY[i]
 
                 val tailFactor = i.toFloat() / (nodeCount - 1).toFloat()
-                val wave = sin(windPhase - i * 0.92f) * (2.6f * unit * tailFactor) * (subDt * 10f)
+                val wave = sin(windPhase - i * 0.92f) * (2.8f * unit * tailFactor) * (subDt * 10f)
                 val gust = (0.85f + 0.25f * cos(windPhase * 0.6f + i * 0.4f))
 
                 nodeX[i] += vx + windPushPx * gust * (0.65f + 0.55f * tailFactor)
@@ -146,7 +162,7 @@ class ScarfPhysics(
         canvas: Canvas,
         density: Float,
         scale: Float,
-        baseHalfWidthDp: Float = 2.6f
+        baseHalfWidthDp: Float = 2.8f
     ) {
         if (!initialized) return
         val unit = density.coerceAtLeast(1f) * scale
@@ -162,7 +178,8 @@ class ScarfPhysics(
             val ny = tx / len
 
             val t = i.toFloat() / (nodeCount - 1).toFloat()
-            val halfW = baseHalfWidthDp * unit * (0.85f + 0.42f * t)
+            // Organic cloth silhouette: snug at collar knot, billowing fuller toward the swallowtail tip
+            val halfW = baseHalfWidthDp * unit * (0.78f + 0.52f * sin(t * 2.35f).coerceAtLeast(0.15f))
 
             upperX[i] = nodeX[i] + nx * halfW
             upperY[i] = nodeY[i] + ny * halfW
@@ -175,35 +192,62 @@ class ScarfPhysics(
         val tailDx = nodeX[last] - nodeX[prev]
         val tailDy = nodeY[last] - nodeY[prev]
         val tailLen = max(0.001f, hypot(tailDx.toDouble(), tailDy.toDouble()).toFloat())
-        val notchX = nodeX[last] - (tailDx / tailLen) * (2.6f * unit)
-        val notchY = nodeY[last] - (tailDy / tailLen) * (2.6f * unit)
+        val notchX = nodeX[last] - (tailDx / tailLen) * (3.2f * unit)
+        val notchY = nodeY[last] - (tailDy / tailLen) * (3.2f * unit)
 
+        // Smooth quadratic Bezier spline along top & bottom edges (zero sharp polygon corners!)
         ribbonPath.reset()
         ribbonPath.moveTo(upperX[0], upperY[0])
-        for (i in 1 until nodeCount) {
-            ribbonPath.lineTo(upperX[i], upperY[i])
+        for (i in 1 until last) {
+            val midX = (upperX[i] + upperX[i + 1]) * 0.5f
+            val midY = (upperY[i] + upperY[i + 1]) * 0.5f
+            ribbonPath.quadTo(upperX[i], upperY[i], midX, midY)
         }
+        ribbonPath.lineTo(upperX[last], upperY[last])
         ribbonPath.lineTo(notchX, notchY)
-        for (i in last downTo 0) {
-            ribbonPath.lineTo(lowerX[i], lowerY[i])
+        ribbonPath.lineTo(lowerX[last], lowerY[last])
+        for (i in last - 1 downTo 1) {
+            val midX = (lowerX[i] + lowerX[i - 1]) * 0.5f
+            val midY = (lowerY[i] + lowerY[i - 1]) * 0.5f
+            ribbonPath.quadTo(lowerX[i], lowerY[i], midX, midY)
         }
+        ribbonPath.lineTo(lowerX[0], lowerY[0])
         ribbonPath.close()
 
+        // Cel-shaded lower half cloth fold
         shadePath.reset()
         shadePath.moveTo(nodeX[0], nodeY[0])
-        for (i in 1 until nodeCount) {
+        for (i in 1..last) {
             shadePath.lineTo(nodeX[i], nodeY[i])
         }
         shadePath.lineTo(notchX, notchY)
-        for (i in last downTo 0) {
+        shadePath.lineTo(lowerX[last], lowerY[last])
+        for (i in last - 1 downTo 0) {
             shadePath.lineTo(lowerX[i], lowerY[i])
         }
         shadePath.close()
 
-        outlinePaint.strokeWidth = (1.5f * unit).coerceAtLeast(1.5f)
+        // Top highlight ribbon & subtle center cloth crease
+        highlightPath.reset()
+        highlightPath.moveTo((upperX[0] + nodeX[0]) * 0.5f, (upperY[0] + nodeY[0]) * 0.5f)
+        for (i in 1 until last) {
+            highlightPath.lineTo((upperX[i] + nodeX[i]) * 0.5f, (upperY[i] + nodeY[i]) * 0.5f)
+        }
+
+        creasePath.reset()
+        creasePath.moveTo(nodeX[1], nodeY[1])
+        for (i in 2 until last) {
+            creasePath.lineTo(nodeX[i], nodeY[i])
+        }
+
+        outlinePaint.strokeWidth = (1.68f * unit).coerceAtLeast(1.5f)
+        highlightPaint.strokeWidth = (1.1f * unit).coerceAtLeast(1.0f)
+        creasePaint.strokeWidth = (0.95f * unit).coerceAtLeast(0.85f)
 
         canvas.drawPath(ribbonPath, fillPaint)
         canvas.drawPath(shadePath, shadePaint)
+        canvas.drawPath(highlightPath, highlightPaint)
+        canvas.drawPath(creasePath, creasePaint)
         canvas.drawPath(ribbonPath, outlinePaint)
     }
 

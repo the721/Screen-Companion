@@ -16,8 +16,8 @@ android {
         applicationId = "com.screencompanions.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = (ciRunNumber ?: 1) + 10
-        versionName = if (ciRunNumber != null) "2.0.$ciRunNumber" else "2.0.0"
+        versionCode = (ciRunNumber ?: 1) + 30
+        versionName = if (ciRunNumber != null) "3.0.$ciRunNumber" else "3.0.0"
 
         vectorDrawables {
             useSupportLibrary = true

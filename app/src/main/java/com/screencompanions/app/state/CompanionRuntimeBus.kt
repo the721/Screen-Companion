@@ -1,17 +1,19 @@
 package com.screencompanions.app.state
 
+import android.os.SystemClock
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.StageCommand
+import com.screencompanions.app.model.StageCommandEnvelope
 import com.screencompanions.app.model.VisibilityState
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 object CompanionRuntimeBus {
+
+    private val commandCounter = AtomicLong(1L)
 
     private val _serviceConnected = MutableStateFlow(false)
     val serviceConnected: StateFlow<Boolean> = _serviceConnected.asStateFlow()
@@ -46,11 +48,13 @@ object CompanionRuntimeBus {
     private val _activityEnergy = MutableStateFlow(1.0f)
     val activityEnergy: StateFlow<Float> = _activityEnergy.asStateFlow()
 
-    private val _biplaneIntervalMinutes = MutableStateFlow(10)
-    val biplaneIntervalMinutes: StateFlow<Int> = _biplaneIntervalMinutes.asStateFlow()
+    // Animation frequency slider: 90 seconds (1.5 min) to 1800 seconds (30 min)
+    private val _animationIntervalSeconds = MutableStateFlow(180)
+    val animationIntervalSeconds: StateFlow<Int> = _animationIntervalSeconds.asStateFlow()
 
-    private val _commands = MutableSharedFlow<StageCommand>(extraBufferCapacity = 8)
-    val commands: SharedFlow<StageCommand> = _commands.asSharedFlow()
+    // StateFlow envelope guarantees commands emitted while switching to Home Screen are never lost
+    private val _latestCommand = MutableStateFlow<StageCommandEnvelope?>(null)
+    val latestCommand: StateFlow<StageCommandEnvelope?> = _latestCommand.asStateFlow()
 
     fun setServiceConnected(connected: Boolean) {
         _serviceConnected.value = connected
@@ -86,17 +90,24 @@ object CompanionRuntimeBus {
         enabledCharacterIds: Set<String>,
         characterScale: Float,
         activityEnergy: Float,
-        biplaneIntervalMinutes: Int
+        animationIntervalSeconds: Int
     ) {
         _manualPaused.value = manualPaused
         _quietPackages.value = quietPackages
         _enabledCharacterIds.value = enabledCharacterIds
         _characterScale.value = characterScale.coerceIn(0.75f, 2.0f)
         _activityEnergy.value = activityEnergy.coerceIn(0.5f, 2.0f)
-        _biplaneIntervalMinutes.value = biplaneIntervalMinutes.coerceIn(2, 60)
+        _animationIntervalSeconds.value = animationIntervalSeconds.coerceIn(90, 1800)
     }
 
     fun sendCommand(command: StageCommand) {
-        _commands.tryEmit(command)
+        val id = SystemClock.uptimeMillis() * 1000L + commandCounter.incrementAndGet()
+        _latestCommand.value = StageCommandEnvelope(id = id, command = command)
+    }
+
+    fun consumeCommand(id: Long) {
+        if (_latestCommand.value?.id == id) {
+            _latestCommand.value = null
+        }
     }
 }

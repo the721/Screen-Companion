@@ -72,7 +72,7 @@ class CompanionAccessibilityService : AccessibilityService() {
                     enabledCharacterIds = settings.enabledCharacterIds,
                     characterScale = settings.characterScale,
                     activityEnergy = settings.activityEnergy,
-                    biplaneIntervalMinutes = settings.biplaneIntervalMinutes
+                    animationIntervalSeconds = settings.animationIntervalSeconds
                 )
                 guard.reevaluate()
             }

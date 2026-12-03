@@ -2,10 +2,14 @@ package com.screencompanions.app.engine
 
 import android.content.Context
 import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.StageCommand
+import com.screencompanions.app.model.StageCommandEnvelope
 import com.screencompanions.app.model.VisibilityState
 import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +22,7 @@ import kotlinx.coroutines.launch
 class CompanionStageView(context: Context) : View(context), Choreographer.FrameCallback {
 
     private val stageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val choreographer = Choreographer.getInstance()
     private val world = PhysicsWorld()
     private val activeActors = LinkedHashMap<String, CharacterActor>()
@@ -25,10 +30,26 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     private var currentVisibility: VisibilityState = VisibilityState.PAUSED_LOCKED
     private var isLoopRunning: Boolean = false
     private var lastFrameTimeNanos: Long = 0L
+    private var lastFrameUptimeMs: Long = 0L
 
     private var characterScale: Float = 1.0f
     private var activityEnergy: Float = 1.0f
-    private var biplaneIntervalMinutes: Int = 10
+    private var animationIntervalSeconds: Int = 180
+
+    private var pendingCommandEnvelope: StageCommandEnvelope? = null
+    private var pendingCommandReceivedMs: Long = 0L
+
+    private val loopWatchdogRunnable = object : Runnable {
+        override fun run() {
+            if (!currentVisibility.shouldRender || activeActors.isEmpty()) return
+            val nowMs = SystemClock.uptimeMillis()
+            if (!isLoopRunning || (lastFrameUptimeMs > 0L && nowMs - lastFrameUptimeMs > 520L)) {
+                forceRestartFrameLoop()
+            }
+            tryDispatchPendingCommand()
+            mainHandler.postDelayed(this, 600L)
+        }
+    }
 
     init {
         setWillNotDraw(false)
@@ -64,24 +85,30 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                 }
             }
             visibility = VISIBLE
-            startFrameLoop()
+            forceRestartFrameLoop()
+            startWatchdog()
+            tryDispatchPendingCommand()
         } else if (newState.allowGracefulExit && activeActors.values.any { !it.isOffScreenExited() }) {
+            stopWatchdog()
             for (actor in activeActors.values) {
                 actor.beginGracefulExit(world)
             }
-            startFrameLoop()
+            forceRestartFrameLoop()
         } else {
+            stopWatchdog()
             stopFrameLoop()
             for (actor in activeActors.values) {
                 actor.onHiddenReset()
             }
-            visibility = INVISIBLE
+            visibility = GONE
             invalidate()
         }
     }
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!isLoopRunning) return
+
+        lastFrameUptimeMs = SystemClock.uptimeMillis()
 
         val rawDt = if (lastFrameTimeNanos == 0L) {
             1f / 60f
@@ -92,24 +119,27 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
         val dt = rawDt.coerceIn(0.001f, 0.045f)
 
+        tryDispatchPendingCommand()
+
         for (actor in activeActors.values) {
             actor.update(
                 dt = dt,
                 world = world,
                 scale = characterScale,
                 activityEnergy = activityEnergy,
-                biplaneIntervalMinutes = biplaneIntervalMinutes
+                animationIntervalSeconds = animationIntervalSeconds
             )
         }
 
         invalidate()
 
         if (!currentVisibility.shouldRender && activeActors.values.all { it.isOffScreenExited() }) {
+            stopWatchdog()
             stopFrameLoop()
             for (actor in activeActors.values) {
                 actor.onHiddenReset()
             }
-            visibility = INVISIBLE
+            visibility = GONE
             postInvalidate()
             return
         }
@@ -128,12 +158,15 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     }
 
     override fun onDetachedFromWindow() {
+        stopWatchdog()
         stopFrameLoop()
         super.onDetachedFromWindow()
     }
 
     fun destroy() {
+        stopWatchdog()
         stopFrameLoop()
+        mainHandler.removeCallbacksAndMessages(null)
         stageScope.cancel()
         activeActors.clear()
     }
@@ -142,6 +175,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         stageScope.launch {
             CompanionRuntimeBus.detectedLedges.collectLatest { ledges ->
                 world.updateElevatedLedges(ledges)
+                tryDispatchPendingCommand()
             }
         }
 
@@ -165,16 +199,52 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         }
 
         stageScope.launch {
-            CompanionRuntimeBus.biplaneIntervalMinutes.collectLatest { mins ->
-                biplaneIntervalMinutes = mins
+            CompanionRuntimeBus.animationIntervalSeconds.collectLatest { secs ->
+                animationIntervalSeconds = secs
             }
         }
 
         stageScope.launch {
-            CompanionRuntimeBus.commands.collect { cmd ->
-                handleStageCommand(cmd)
+            CompanionRuntimeBus.latestCommand.collectLatest { envelope ->
+                if (envelope != null) {
+                    pendingCommandEnvelope = envelope
+                    pendingCommandReceivedMs = SystemClock.uptimeMillis()
+                    tryDispatchPendingCommand()
+                }
             }
         }
+    }
+
+    private fun tryDispatchPendingCommand() {
+        val env = pendingCommandEnvelope ?: return
+        if (activeActors.isEmpty() || !currentVisibility.shouldRender) return
+
+        val elapsedMs = SystemClock.uptimeMillis() - pendingCommandReceivedMs
+        val cmd = env.command
+
+        if (cmd.requireHomeScreen) {
+            val homeReady = currentVisibility == VisibilityState.ACTIVE_HOME
+            val iconsReady = cmd !is StageCommand.ClimbIconWithLadder || world.elevatedLedges.isNotEmpty()
+            if ((!homeReady || !iconsReady) && elapsedMs < 1300L) {
+                return
+            }
+        }
+
+        pendingCommandEnvelope = null
+        CompanionRuntimeBus.consumeCommand(env.id)
+
+        visibility = VISIBLE
+        for (actor in activeActors.values) {
+            actor.executeStageCommand(
+                command = cmd,
+                world = world,
+                scale = characterScale,
+                intervalSeconds = animationIntervalSeconds
+            )
+        }
+        forceRestartFrameLoop()
+        startWatchdog()
+        invalidate()
     }
 
     private fun syncEnabledCast(enabledIds: Set<String>) {
@@ -197,63 +267,37 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         }
 
         if (activeActors.isEmpty()) {
+            stopWatchdog()
             stopFrameLoop()
         } else if (currentVisibility.shouldRender) {
             visibility = VISIBLE
-            startFrameLoop()
+            forceRestartFrameLoop()
+            startWatchdog()
         }
         invalidate()
     }
 
-    private fun handleStageCommand(cmd: StageCommand) {
+    private fun forceRestartFrameLoop() {
         if (activeActors.isEmpty()) return
-
-        if (currentVisibility.shouldRender) {
-            visibility = VISIBLE
-            for (actor in activeActors.values) {
-                if (actor.isOffScreenExited() || actor.state == CompanionState.EXITING) {
-                    actor.resetForWakeEntrance(world, characterScale)
-                }
-            }
-        } else {
-            return
-        }
-
-        when (cmd) {
-            StageCommand.TriggerWave -> {
-                activeActors.values.forEach { it.triggerImmediateWave() }
-            }
-            StageCommand.TriggerBiplane -> {
-                activeActors.values
-                    .firstOrNull { it.pack.manifest.supportsSpecialEvent }
-                    ?.triggerImmediateSpecialEvent(world)
-            }
-            StageCommand.TriggerConvertible -> {
-                activeActors.values
-                    .firstOrNull { it.pack.manifest.supportsSpecialEvent }
-                    ?.triggerImmediateConvertible(world)
-            }
-            StageCommand.ClimbIconWithLadder -> {
-                activeActors.values.forEach { it.triggerImmediateLadderClimb(world) }
-            }
-            is StageCommand.TriggerActivity -> {
-                activeActors.values.forEach { it.triggerImmediateActivity(cmd.activity, world) }
-            }
-        }
-        startFrameLoop()
-    }
-
-    private fun startFrameLoop() {
-        if (isLoopRunning || activeActors.isEmpty()) return
+        choreographer.removeFrameCallback(this)
         isLoopRunning = true
         lastFrameTimeNanos = 0L
+        lastFrameUptimeMs = SystemClock.uptimeMillis()
         choreographer.postFrameCallback(this)
     }
 
     private fun stopFrameLoop() {
-        if (!isLoopRunning) return
         isLoopRunning = false
         lastFrameTimeNanos = 0L
         choreographer.removeFrameCallback(this)
+    }
+
+    private fun startWatchdog() {
+        mainHandler.removeCallbacks(loopWatchdogRunnable)
+        mainHandler.postDelayed(loopWatchdogRunnable, 600L)
+    }
+
+    private fun stopWatchdog() {
+        mainHandler.removeCallbacks(loopWatchdogRunnable)
     }
 }

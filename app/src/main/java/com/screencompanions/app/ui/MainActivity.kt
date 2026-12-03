@@ -5,9 +5,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -63,6 +62,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.screencompanions.app.R
 import com.screencompanions.app.data.CompanionPreferences
 import com.screencompanions.app.data.CompanionSettings
@@ -83,8 +83,6 @@ data class InstalledAppItem(
 
 class MainActivity : ComponentActivity() {
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -96,15 +94,12 @@ class MainActivity : ComponentActivity() {
                     preferences = preferences,
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                     onOpenAppDetailsSettings = ::openAppDetailsSettings,
-                    onTestLadderOnHome = ::launchHomeAndTriggerLadderClimb
+                    onLaunchCommandOnHome = { cmd, label ->
+                        launchHomeAndRunCommand(preferences, cmd, label)
+                    }
                 )
             }
         }
-    }
-
-    override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
-        super.onDestroy()
     }
 
     private fun openAccessibilitySettings() {
@@ -124,15 +119,23 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun launchHomeAndTriggerLadderClimb() {
+    private fun launchHomeAndRunCommand(
+        preferences: CompanionPreferences,
+        command: StageCommand,
+        label: String
+    ) {
+        if (CompanionRuntimeBus.manualPaused.value) {
+            CompanionRuntimeBus.setManualPaused(false)
+            lifecycleScope.launch { preferences.setManualPaused(false) }
+        }
+        CompanionRuntimeBus.sendCommand(command)
+        Toast.makeText(this, "Starting $label on Home Screen...", Toast.LENGTH_SHORT).show()
+
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { startActivity(homeIntent) }
-        mainHandler.postDelayed({
-            CompanionRuntimeBus.sendCommand(StageCommand.ClimbIconWithLadder)
-        }, 520L)
     }
 }
 
@@ -141,7 +144,7 @@ private fun HangarControlScreen(
     preferences: CompanionPreferences,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
-    onTestLadderOnHome: () -> Unit
+    onLaunchCommandOnHome: (StageCommand, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -187,9 +190,15 @@ private fun HangarControlScreen(
             )
 
             FlightDeckTriggersCard(
-                enabled = serviceConnected && !settings.manualPaused && settings.enabledCharacterIds.isNotEmpty(),
-                onCommand = { CompanionRuntimeBus.sendCommand(it) },
-                onTestLadderOnHome = onTestLadderOnHome
+                enabled = serviceConnected && settings.enabledCharacterIds.isNotEmpty(),
+                onTrigger = onLaunchCommandOnHome
+            )
+
+            BehaviorTuningCard(
+                settings = settings,
+                onScaleCommitted = { scope.launch { preferences.setCharacterScale(it) } },
+                onEnergyCommitted = { scope.launch { preferences.setActivityEnergy(it) } },
+                onIntervalSecondsCommitted = { scope.launch { preferences.setAnimationIntervalSeconds(it) } }
             )
 
             CastRosterCard(
@@ -198,13 +207,6 @@ private fun HangarControlScreen(
                 onToggleCharacter = { id, enabled ->
                     scope.launch { preferences.toggleCharacterEnabled(id, enabled) }
                 }
-            )
-
-            BehaviorTuningCard(
-                settings = settings,
-                onScaleCommitted = { scope.launch { preferences.setCharacterScale(it) } },
-                onEnergyCommitted = { scope.launch { preferences.setActivityEnergy(it) } },
-                onBiplaneMinutesCommitted = { scope.launch { preferences.setBiplaneIntervalMinutes(it) } }
             )
 
             QuietAppsCard(
@@ -260,7 +262,7 @@ private fun HangarHeaderBanner() {
                 color = Color.White
             )
             Text(
-                text = "High-FPS Offline Passthrough Screen Cast",
+                text = "Illustrated High-FPS Screen Companions",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFD6E3FF)
             )
@@ -339,7 +341,7 @@ private fun OverlayStatusCard(
                 )
             } else {
                 Text(
-                    text = "Unlock restricted settings once in App Info, then enable Screen Companions Overlay:",
+                    text = "Tap Button 2 first to trigger the prompt, unlock Restricted Settings in App Info, then enable the overlay:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -357,8 +359,7 @@ private fun OverlayStatusCard(
 @Composable
 private fun FlightDeckTriggersCard(
     enabled: Boolean,
-    onCommand: (StageCommand) -> Unit,
-    onTestLadderOnHome: () -> Unit
+    onTrigger: (StageCommand, String) -> Unit
 ) {
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -370,32 +371,45 @@ private fun FlightDeckTriggersCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Flight Deck — Instant Animation Triggers",
+                text = "Flight Deck — Watch Any Scene on Home Screen",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+            Text(
+                text = "Every button jumps straight to your Home Screen and starts that 60s+ animation immediately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Button(
+                onClick = { onTrigger(StageCommand.TriggerPlaneStory(), "Plane Builder Story") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("★ Build & Fly Plane Story (6-Act Epic)")
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { onCommand(StageCommand.TriggerBiplane) },
+                    onClick = { onTrigger(StageCommand.TriggerBiplane(), "Red Biplane") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Red Biplane") }
                 Button(
-                    onClick = { onCommand(StageCommand.TriggerConvertible) },
+                    onClick = { onTrigger(StageCommand.TriggerConvertible(), "Red Convertible") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
-                ) { Text("Convertible") }
+                ) { Text("Red Convertible") }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
-                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.CAMPFIRE)) },
+                    onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.CAMPFIRE), "Campfire") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Campfire") }
                 FilledTonalButton(
-                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.BICYCLE)) },
+                    onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.BICYCLE), "Red Bike") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Ride Bike") }
@@ -403,12 +417,12 @@ private fun FlightDeckTriggersCard(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
-                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.BASKETBALL)) },
+                    onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.BASKETBALL), "Shoot Hoops") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Shoot Hoops") }
                 FilledTonalButton(
-                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.READING_LAMP)) },
+                    onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.READING_LAMP), "Lamp & Book") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Lamp & Book") }
@@ -416,23 +430,108 @@ private fun FlightDeckTriggersCard(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
-                    onClick = { onCommand(StageCommand.TriggerWave) },
+                    onClick = { onTrigger(StageCommand.TriggerWave(), "Wave") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Wave") }
                 FilledTonalButton(
-                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.BONK_FALL)) },
+                    onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.BONK_FALL), "Bonk & Tumble") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) { Text("Bonk & Fall") }
             }
 
             OutlinedButton(
-                onClick = onTestLadderOnHome,
+                onClick = { onTrigger(StageCommand.ClimbIconWithLadder(), "Ladder Climb") },
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Go Home & Climb Shortcut With Ladder")
+                Text("Climb Shortcut With Wooden Ladder")
+            }
+        }
+    }
+}
+
+private fun formatIntervalLabel(totalSec: Int): String {
+    if (totalSec < 120) return "$totalSec sec"
+    val mins = totalSec / 60
+    val remSec = (totalSec % 60) / 30 * 30
+    return if (remSec == 0) "$mins min" else "${mins}m ${remSec}s"
+}
+
+@Composable
+private fun BehaviorTuningCard(
+    settings: CompanionSettings,
+    onScaleCommitted: (Float) -> Unit,
+    onEnergyCommitted: (Float) -> Unit,
+    onIntervalSecondsCommitted: (Int) -> Unit
+) {
+    var scaleDraft by remember(settings.characterScale) { mutableFloatStateOf(settings.characterScale) }
+    var energyDraft by remember(settings.activityEnergy) { mutableFloatStateOf(settings.activityEnergy) }
+    var intervalSecDraft by remember(settings.animationIntervalSeconds) {
+        mutableFloatStateOf(settings.animationIntervalSeconds.toFloat())
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Schedule & Size Tuning", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Animation Frequency")
+                    Text(
+                        "Every ${formatIntervalLabel(intervalSecDraft.roundToInt())}",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Slider(
+                    value = intervalSecDraft,
+                    onValueChange = { raw ->
+                        intervalSecDraft = ((raw / 30f).roundToInt() * 30f).coerceIn(90f, 1800f)
+                    },
+                    onValueChangeFinished = {
+                        onIntervalSecondsCommitted(intervalSecDraft.roundToInt().coerceIn(90, 1800))
+                    },
+                    valueRange = 90f..1800f
+                )
+                Text(
+                    text = "Range: 90 sec to 30 min • Animations last 1+ min and never repeat back-to-back",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Character & Vehicle Size")
+                    Text("${(scaleDraft * 100f).roundToInt()}%", fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = scaleDraft,
+                    onValueChange = { scaleDraft = it },
+                    onValueChangeFinished = { onScaleCommitted(scaleDraft) },
+                    valueRange = 0.75f..2.0f
+                )
+            }
+
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Walk & Movement Speed")
+                    Text("${(energyDraft * 100f).roundToInt()}%", fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = energyDraft,
+                    onValueChange = { energyDraft = it },
+                    onValueChangeFinished = { onEnergyCommitted(energyDraft) },
+                    valueRange = 0.5f..2.0f
+                )
             }
         }
     }
@@ -500,72 +599,6 @@ private fun CastRosterCard(
                     )
                 }
                 if (index < packs.lastIndex) HorizontalDivider()
-            }
-        }
-    }
-}
-
-@Composable
-private fun BehaviorTuningCard(
-    settings: CompanionSettings,
-    onScaleCommitted: (Float) -> Unit,
-    onEnergyCommitted: (Float) -> Unit,
-    onBiplaneMinutesCommitted: (Int) -> Unit
-) {
-    var scaleDraft by remember(settings.characterScale) { mutableFloatStateOf(settings.characterScale) }
-    var energyDraft by remember(settings.activityEnergy) { mutableFloatStateOf(settings.activityEnergy) }
-    var biplaneDraft by remember(settings.biplaneIntervalMinutes) {
-        mutableFloatStateOf(settings.biplaneIntervalMinutes.toFloat())
-    }
-
-    Card(
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Flight & Behavior Tuning", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Character & Vehicle Size")
-                    Text("${(scaleDraft * 100f).roundToInt()}%", fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = scaleDraft,
-                    onValueChange = { scaleDraft = it },
-                    onValueChangeFinished = { onScaleCommitted(scaleDraft) },
-                    valueRange = 0.75f..2.0f
-                )
-            }
-
-            Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Roam & Activity Energy")
-                    Text("${(energyDraft * 100f).roundToInt()}%", fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = energyDraft,
-                    onValueChange = { energyDraft = it },
-                    onValueChangeFinished = { onEnergyCommitted(energyDraft) },
-                    valueRange = 0.5f..2.0f
-                )
-            }
-
-            Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Biplane / Convertible Every")
-                    Text("~${biplaneDraft.roundToInt()} min", fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = biplaneDraft,
-                    onValueChange = { biplaneDraft = it },
-                    onValueChangeFinished = { onBiplaneMinutesCommitted(biplaneDraft.roundToInt()) },
-                    valueRange = 2f..30f
-                )
             }
         }
     }

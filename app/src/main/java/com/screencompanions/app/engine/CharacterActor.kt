@@ -2,7 +2,9 @@ package com.screencompanions.app.engine
 
 import android.graphics.Canvas
 import com.screencompanions.app.model.GroundActivityType
+import com.screencompanions.app.model.MajorSceneType
 import com.screencompanions.app.model.PlatformLedge
+import com.screencompanions.app.model.StageCommand
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -30,13 +32,15 @@ class CharacterActor(
         private set
     var stateTimeSec: Float = 0f
         private set
+    var stateDurationSec: Float = 2.5f
+        private set
 
-    private var stateDurationSec: Float = 2.2f
     private var currentLedgeId: String? = PhysicsWorld.FLOOR_LEDGE_ID
     private var previousLedgeId: String? = null
     private var walkTargetX: Float = initialX
 
     private var currentActivity: GroundActivityType = GroundActivityType.NONE
+    private var bonkPhaseWalkDir: Int = 1
 
     private var ladderTargetLedge: PlatformLedge? = null
     private var ladderSide: Int = -1
@@ -47,40 +51,52 @@ class CharacterActor(
     private var ladderTopY: Float = 0f
     private var hasLadderInHand: Boolean = false
 
-    private enum class VehiclePhase { NONE, RUN_OFF_EDGE, VEHICLE_ACTIVE, STROLL_BACK_IN }
-    private var vehiclePhase: VehiclePhase = VehiclePhase.NONE
-    private var vehicleExitSide: Int = 1
-    private var isConvertibleRun: Boolean = false
-    private var vehicleCooldownSec: Float = Random.nextFloat() * 45f + 45f
+    private enum class SpecialRunPhase { NONE, RUN_OFF_EDGE, SCENE_ACTIVE, STROLL_BACK_IN }
+    private var specialPhase: SpecialRunPhase = SpecialRunPhase.NONE
+    private var specialExitSide: Int = 1
+
+    private var lastCompletedScene: MajorSceneType? = null
+    private var nextMajorSceneTimerSec: Float = 30f
 
     private var hasCompletedExit: Boolean = false
 
     fun isOffScreenExited(): Boolean = hasCompletedExit
 
     fun isOutOfBounds(world: PhysicsWorld): Boolean {
-        val margin = 80f * world.metrics.density
+        val margin = 95f * world.metrics.density
         return x < -margin || x > world.metrics.widthPx + margin ||
             y < -margin || y > world.metrics.heightPx + margin
+    }
+
+    private fun isRunningMajorScene(): Boolean {
+        return state == CompanionState.FETCH_LADDER ||
+            state == CompanionState.CARRY_LADDER ||
+            state == CompanionState.CLIMB_LADDER ||
+            state == CompanionState.PERCH_SHORTCUT ||
+            state == CompanionState.GROUND_ACTIVITY ||
+            state == CompanionState.SPECIAL_EVENT ||
+            state == CompanionState.CONVERTIBLE_EVENT ||
+            state == CompanionState.PLANE_STORY_EVENT
     }
 
     fun onHiddenReset() {
         hasLadderInHand = false
         ladderTargetLedge = null
         currentActivity = GroundActivityType.NONE
-        vehiclePhase = VehiclePhase.NONE
+        specialPhase = SpecialRunPhase.NONE
         controller.onHiddenReset()
     }
 
     fun resetForWakeEntrance(world: PhysicsWorld, scale: Float) {
         hasCompletedExit = false
-        vehiclePhase = VehiclePhase.NONE
+        specialPhase = SpecialRunPhase.NONE
         hasLadderInHand = false
         ladderTargetLedge = null
         currentActivity = GroundActivityType.NONE
         controller.onHiddenReset()
 
-        val d = world.metrics.density
-        val margin = 32f * d * scale
+        val d = world.metrics.density.coerceAtLeast(1f)
+        val margin = 30f * d * scale
         val enterFromLeft = Random.nextBoolean()
 
         currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
@@ -89,11 +105,11 @@ class CharacterActor(
         vy = 0f
 
         if (enterFromLeft) {
-            x = -margin * 0.4f
+            x = -margin * 0.35f
             facing = 1
             walkTargetX = world.metrics.widthPx * (0.25f + Random.nextFloat() * 0.35f)
         } else {
-            x = world.metrics.widthPx + margin * 0.4f
+            x = world.metrics.widthPx + margin * 0.35f
             facing = -1
             walkTargetX = world.metrics.widthPx * (0.40f + Random.nextFloat() * 0.35f)
         }
@@ -103,7 +119,7 @@ class CharacterActor(
 
     fun beginGracefulExit(world: PhysicsWorld) {
         if (state == CompanionState.EXITING && hasCompletedExit) return
-        vehiclePhase = VehiclePhase.NONE
+        specialPhase = SpecialRunPhase.NONE
         hasLadderInHand = false
         ladderTargetLedge = null
         currentActivity = GroundActivityType.NONE
@@ -112,66 +128,63 @@ class CharacterActor(
         facing = if (goRight) 1 else -1
     }
 
-    fun triggerImmediateWave() {
-        if (state == CompanionState.EXITING ||
-            state == CompanionState.SPECIAL_EVENT ||
-            state == CompanionState.CONVERTIBLE_EVENT
-        ) return
-        hasLadderInHand = false
-        currentActivity = GroundActivityType.NONE
-        vx = 0f
-        vy = 0f
-        transitionTo(CompanionState.WAVE, durationSec = 2.6f)
-    }
-
-    fun triggerImmediateSpecialEvent(world: PhysicsWorld) {
-        if (!pack.manifest.supportsSpecialEvent || controller.specialEvent == null) return
-        beginVehicleSequence(world, convertible = false)
-    }
-
-    fun triggerImmediateConvertible(world: PhysicsWorld) {
-        if (!pack.manifest.supportsSpecialEvent || controller.convertibleEvent == null) return
-        beginVehicleSequence(world, convertible = true)
-    }
-
-    fun triggerImmediateLadderClimb(world: PhysicsWorld) {
-        if (state == CompanionState.EXITING) return
-        val target = world.pickShortcutForLadder(currentLedgeId, previousLedgeId)
-        if (target != null) {
-            beginLadderSequence(target, world)
-        } else {
-            triggerImmediateWave()
-        }
-    }
-
-    fun triggerImmediateActivity(activity: GroundActivityType, world: PhysicsWorld) {
-        if (state == CompanionState.EXITING) return
+    fun executeStageCommand(
+        command: StageCommand,
+        world: PhysicsWorld,
+        scale: Float,
+        intervalSeconds: Int
+    ) {
+        hasCompletedExit = false
+        specialPhase = SpecialRunPhase.NONE
         hasLadderInHand = false
         ladderTargetLedge = null
-        vehiclePhase = VehiclePhase.NONE
+        currentActivity = GroundActivityType.NONE
+        controller.onHiddenReset()
 
-        val d = world.metrics.density
-        if (activity == GroundActivityType.BASKETBALL) {
-            currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
-            y = world.floorLedge.topY
-            val leftWall = Random.nextBoolean()
-            facing = if (leftWall) -1 else 1
-            x = if (leftWall) 64f * d else (world.metrics.widthPx - 64f * d)
-        }
+        val d = world.metrics.density.coerceAtLeast(1f)
+        val safeMinX = 52f * d * scale
+        val safeMaxX = max(safeMinX + 20f, world.metrics.widthPx - 52f * d * scale)
 
-        currentActivity = activity
+        currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+        y = world.floorLedge.topY
+        x = x.coerceIn(safeMinX, safeMaxX)
         vx = 0f
         vy = 0f
 
-        val duration = when (activity) {
-            GroundActivityType.CAMPFIRE -> 9.0f
-            GroundActivityType.READING_LAMP -> 9.0f
-            GroundActivityType.BASKETBALL -> 8.5f
-            GroundActivityType.BICYCLE -> 7.5f
-            GroundActivityType.BONK_FALL -> 2.8f
-            GroundActivityType.NONE -> 2.0f
+        resetMajorTimer(intervalSeconds)
+
+        when (command) {
+            is StageCommand.TriggerWave -> {
+                transitionTo(CompanionState.WAVE, durationSec = 4.0f)
+            }
+            is StageCommand.TriggerBiplane -> {
+                launchMajorScene(MajorSceneType.RED_BIPLANE, world, scale)
+            }
+            is StageCommand.TriggerConvertible -> {
+                launchMajorScene(MajorSceneType.RED_CONVERTIBLE, world, scale)
+            }
+            is StageCommand.TriggerPlaneStory -> {
+                launchMajorScene(MajorSceneType.PLANE_BUILDER_STORY, world, scale)
+            }
+            is StageCommand.ClimbIconWithLadder -> {
+                launchMajorScene(MajorSceneType.LADDER_SHORTCUT, world, scale)
+            }
+            is StageCommand.TriggerActivity -> {
+                val mapped = when (command.activity) {
+                    GroundActivityType.CAMPFIRE -> MajorSceneType.CAMPFIRE
+                    GroundActivityType.READING_LAMP -> MajorSceneType.READING_LAMP
+                    GroundActivityType.BASKETBALL -> MajorSceneType.BASKETBALL
+                    GroundActivityType.BICYCLE -> MajorSceneType.BICYCLE
+                    GroundActivityType.BONK_FALL -> MajorSceneType.BONK_FALL
+                    GroundActivityType.NONE -> null
+                }
+                if (mapped != null) {
+                    launchMajorScene(mapped, world, scale)
+                } else {
+                    transitionTo(CompanionState.WAVE, durationSec = 4.0f)
+                }
+            }
         }
-        transitionTo(CompanionState.GROUND_ACTIVITY, durationSec = duration)
     }
 
     fun update(
@@ -179,37 +192,41 @@ class CharacterActor(
         world: PhysicsWorld,
         scale: Float,
         activityEnergy: Float,
-        biplaneIntervalMinutes: Int
+        animationIntervalSeconds: Int
     ) {
         val d = world.metrics.density.coerceAtLeast(1f)
+
         if (hasCompletedExit && state != CompanionState.EXITING) {
             resetForWakeEntrance(world, scale)
         } else if (state != CompanionState.EXITING &&
             state != CompanionState.SPECIAL_EVENT &&
             state != CompanionState.CONVERTIBLE_EVENT &&
+            state != CompanionState.PLANE_STORY_EVENT &&
             isOutOfBounds(world)
         ) {
             resetForWakeEntrance(world, scale)
         }
+
         stateTimeSec += dt
 
-        if (pack.manifest.supportsSpecialEvent &&
-            state != CompanionState.SPECIAL_EVENT &&
-            state != CompanionState.CONVERTIBLE_EVENT &&
-            state != CompanionState.EXITING &&
-            !hasLadderInHand
-        ) {
-            vehicleCooldownSec -= dt
-            if (vehicleCooldownSec <= 0f && (state == CompanionState.IDLE || state == CompanionState.WALK)) {
-                val baseSec = biplaneIntervalMinutes.coerceAtLeast(2) * 60f
-                vehicleCooldownSec = baseSec * (0.8f + Random.nextFloat() * 0.4f)
-                beginVehicleSequence(world, convertible = Random.nextBoolean())
+        val maxAllowedWait = animationIntervalSeconds.coerceIn(90, 1800).toFloat() * 1.08f
+        if (nextMajorSceneTimerSec > maxAllowedWait) {
+            nextMajorSceneTimerSec = maxAllowedWait
+        }
+
+        if (!isRunningMajorScene() && state != CompanionState.EXITING && state != CompanionState.DROP_DOWN) {
+            nextMajorSceneTimerSec -= dt
+            if (nextMajorSceneTimerSec <= 0f) {
+                resetMajorTimer(animationIntervalSeconds)
+                val nextScene = pickNextNonRepeatingScene(world)
+                launchMajorScene(nextScene, world, scale)
             }
         }
 
         if (state == CompanionState.IDLE ||
             state == CompanionState.WALK ||
             state == CompanionState.WAVE ||
+            state == CompanionState.PERCH_SHORTCUT ||
             state == CompanionState.GROUND_ACTIVITY
         ) {
             val activeLedge = world.findLedgeById(currentLedgeId)
@@ -233,10 +250,12 @@ class CharacterActor(
             CompanionState.FETCH_LADDER -> updateFetchLadder(dt, world, scale)
             CompanionState.CARRY_LADDER -> updateCarryLadder(dt, world)
             CompanionState.CLIMB_LADDER -> updateClimbLadder(dt, world)
+            CompanionState.PERCH_SHORTCUT -> updatePerchShortcut(dt, world)
             CompanionState.DROP_DOWN -> updateDropDown(dt, world)
             CompanionState.GROUND_ACTIVITY -> updateGroundActivity(dt, world, scale, activityEnergy)
             CompanionState.SPECIAL_EVENT,
-            CompanionState.CONVERTIBLE_EVENT -> updateVehicleEvent(dt, world, scale)
+            CompanionState.CONVERTIBLE_EVENT,
+            CompanionState.PLANE_STORY_EVENT -> updateSpecialControllerEvent(dt, world, scale)
             CompanionState.EXITING -> updateExiting(dt, world, scale)
         }
 
@@ -246,23 +265,303 @@ class CharacterActor(
     fun draw(canvas: Canvas, world: PhysicsWorld, scale: Float) {
         if (hasCompletedExit) return
 
-        if (state == CompanionState.SPECIAL_EVENT && vehiclePhase == VehiclePhase.VEHICLE_ACTIVE) {
-            controller.specialEvent?.draw(canvas, world.metrics, scale)
-            return
-        }
-        if (state == CompanionState.CONVERTIBLE_EVENT && vehiclePhase == VehiclePhase.VEHICLE_ACTIVE) {
-            controller.convertibleEvent?.draw(canvas, world.metrics, scale)
-            return
+        if (specialPhase == SpecialRunPhase.SCENE_ACTIVE) {
+            when (state) {
+                CompanionState.SPECIAL_EVENT -> {
+                    controller.specialEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                CompanionState.CONVERTIBLE_EVENT -> {
+                    controller.convertibleEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                CompanionState.PLANE_STORY_EVENT -> {
+                    controller.planeStoryEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                else -> Unit
+            }
         }
 
         controller.draw(canvas, snapshot(world.metrics.density, scale), scale, world.metrics.density)
+    }
+
+    private fun resetMajorTimer(intervalSeconds: Int) {
+        val clamped = intervalSeconds.coerceIn(90, 1800).toFloat()
+        nextMajorSceneTimerSec = clamped * (0.94f + Random.nextFloat() * 0.12f)
+    }
+
+    private fun pickNextNonRepeatingScene(world: PhysicsWorld): MajorSceneType {
+        val candidates = ArrayList<MajorSceneType>(9)
+        if (pack.manifest.supportsSpecialEvent) {
+            if (controller.specialEvent != null) candidates.add(MajorSceneType.RED_BIPLANE)
+            if (controller.convertibleEvent != null) candidates.add(MajorSceneType.RED_CONVERTIBLE)
+            if (controller.planeStoryEvent != null) candidates.add(MajorSceneType.PLANE_BUILDER_STORY)
+        }
+        if (world.elevatedLedges.isNotEmpty()) {
+            candidates.add(MajorSceneType.LADDER_SHORTCUT)
+        }
+        candidates.add(MajorSceneType.CAMPFIRE)
+        candidates.add(MajorSceneType.READING_LAMP)
+        candidates.add(MajorSceneType.BASKETBALL)
+        candidates.add(MajorSceneType.BICYCLE)
+        candidates.add(MajorSceneType.BONK_FALL)
+
+        val nonRepeating = candidates.filter { it != lastCompletedScene }.ifEmpty { candidates }
+        return nonRepeating[Random.nextInt(nonRepeating.size)]
+    }
+
+    private fun launchMajorScene(
+        scene: MajorSceneType,
+        world: PhysicsWorld,
+        scale: Float
+    ) {
+        lastCompletedScene = scene
+        val d = world.metrics.density.coerceAtLeast(1f)
+
+        when (scene) {
+            MajorSceneType.RED_BIPLANE -> beginSpecialControllerSequence(
+                targetState = CompanionState.SPECIAL_EVENT,
+                ctrl = controller.specialEvent,
+                runOffFirst = true,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.RED_CONVERTIBLE -> beginSpecialControllerSequence(
+                targetState = CompanionState.CONVERTIBLE_EVENT,
+                ctrl = controller.convertibleEvent,
+                runOffFirst = true,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.PLANE_BUILDER_STORY -> beginSpecialControllerSequence(
+                targetState = CompanionState.PLANE_STORY_EVENT,
+                ctrl = controller.planeStoryEvent,
+                runOffFirst = false,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.LADDER_SHORTCUT -> {
+                val target = world.pickShortcutForLadder(currentLedgeId, previousLedgeId)
+                if (target != null) {
+                    beginLadderSequence(target, world)
+                } else {
+                    val alt = if (lastCompletedScene == MajorSceneType.CAMPFIRE) {
+                        MajorSceneType.READING_LAMP
+                    } else {
+                        MajorSceneType.CAMPFIRE
+                    }
+                    lastCompletedScene = alt
+                    startGroundActivity(
+                        if (alt == MajorSceneType.CAMPFIRE) GroundActivityType.CAMPFIRE else GroundActivityType.READING_LAMP,
+                        durationSec = 70f,
+                        world = world,
+                        scale = scale
+                    )
+                }
+            }
+            MajorSceneType.CAMPFIRE -> startGroundActivity(
+                activity = GroundActivityType.CAMPFIRE,
+                durationSec = 72f,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.READING_LAMP -> startGroundActivity(
+                activity = GroundActivityType.READING_LAMP,
+                durationSec = 70f,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.BASKETBALL -> startGroundActivity(
+                activity = GroundActivityType.BASKETBALL,
+                durationSec = 70f,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.BICYCLE -> startGroundActivity(
+                activity = GroundActivityType.BICYCLE,
+                durationSec = 66f,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.BONK_FALL -> {
+                bonkPhaseWalkDir = if (x < world.metrics.widthPx * 0.5f) 1 else -1
+                facing = bonkPhaseWalkDir
+                val pad = 42f * d * scale
+                x = x.coerceIn(pad, max(pad + 10f, world.metrics.widthPx - pad))
+                startGroundActivity(
+                    activity = GroundActivityType.BONK_FALL,
+                    durationSec = 64f,
+                    world = world,
+                    scale = scale
+                )
+            }
+        }
+    }
+
+    private fun startGroundActivity(
+        activity: GroundActivityType,
+        durationSec: Float,
+        world: PhysicsWorld,
+        scale: Float
+    ) {
+        hasLadderInHand = false
+        ladderTargetLedge = null
+        specialPhase = SpecialRunPhase.NONE
+
+        val d = world.metrics.density.coerceAtLeast(1f)
+        if (activity == GroundActivityType.BASKETBALL) {
+            currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+            y = world.floorLedge.topY
+            val leftWall = Random.nextBoolean()
+            facing = if (leftWall) -1 else 1
+            x = if (leftWall) 72f * d * scale else (world.metrics.widthPx - 72f * d * scale)
+        } else if (activity == GroundActivityType.CAMPFIRE || activity == GroundActivityType.READING_LAMP) {
+            val margin = 74f * d * scale
+            if (currentLedgeId == PhysicsWorld.FLOOR_LEDGE_ID) {
+                x = x.coerceIn(margin, max(margin + 10f, world.metrics.widthPx - margin))
+                facing = if (x > world.metrics.widthPx * 0.62f) -1 else if (x < world.metrics.widthPx * 0.38f) 1 else facing
+            }
+        } else if (activity == GroundActivityType.BICYCLE) {
+            currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+            y = world.floorLedge.topY
+        }
+
+        currentActivity = activity
+        vx = 0f
+        vy = 0f
+        transitionTo(CompanionState.GROUND_ACTIVITY, durationSec = durationSec)
+    }
+
+    private fun beginSpecialControllerSequence(
+        targetState: CompanionState,
+        ctrl: SpecialEventController?,
+        runOffFirst: Boolean,
+        world: PhysicsWorld,
+        scale: Float
+    ) {
+        if (ctrl == null) {
+            transitionTo(CompanionState.WAVE, durationSec = 4f)
+            return
+        }
+        hasLadderInHand = false
+        ladderTargetLedge = null
+        currentActivity = GroundActivityType.NONE
+
+        specialExitSide = if (x < world.metrics.widthPx * 0.5f) -1 else 1
+
+        if (runOffFirst) {
+            specialPhase = SpecialRunPhase.RUN_OFF_EDGE
+            facing = specialExitSide
+            transitionTo(targetState, durationSec = 120f)
+        } else {
+            currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+            y = world.floorLedge.topY
+            vx = 0f
+            vy = 0f
+            specialPhase = SpecialRunPhase.SCENE_ACTIVE
+            ctrl.start(
+                exitSide = specialExitSide,
+                metrics = world.metrics,
+                ledges = world.elevatedLedges,
+                scale = scale
+            )
+            transitionTo(targetState, durationSec = 320f)
+        }
+    }
+
+    private fun updateSpecialControllerEvent(dt: Float, world: PhysicsWorld, scale: Float) {
+        val activeCtrl = when (state) {
+            CompanionState.SPECIAL_EVENT -> controller.specialEvent
+            CompanionState.CONVERTIBLE_EVENT -> controller.convertibleEvent
+            CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
+            else -> null
+        }
+        if (activeCtrl == null) {
+            specialPhase = SpecialRunPhase.NONE
+            transitionTo(CompanionState.IDLE, durationSec = 3f)
+            return
+        }
+
+        val d = world.metrics.density.coerceAtLeast(1f)
+        val offscreenMargin = 78f * d * scale
+
+        when (specialPhase) {
+            SpecialRunPhase.RUN_OFF_EDGE -> {
+                val runSpeed = pack.manifest.walkSpeedDpPerSec * 1.55f * d
+                facing = specialExitSide
+                vx = specialExitSide * runSpeed
+                x += vx * dt
+
+                if (y < world.floorLedge.topY) {
+                    vy = (vy + world.gravityPxPerSec2 * dt).coerceAtMost(world.maxFallSpeedPxPerSec)
+                    y = min(world.floorLedge.topY, y + vy * dt)
+                } else {
+                    vy = 0f
+                }
+
+                val clearedEdge = (specialExitSide < 0 && x < -offscreenMargin) ||
+                    (specialExitSide > 0 && x > world.metrics.widthPx + offscreenMargin)
+
+                if (clearedEdge) {
+                    vx = 0f
+                    vy = 0f
+                    specialPhase = SpecialRunPhase.SCENE_ACTIVE
+                    activeCtrl.start(
+                        exitSide = specialExitSide,
+                        metrics = world.metrics,
+                        ledges = world.elevatedLedges,
+                        scale = scale
+                    )
+                }
+            }
+
+            SpecialRunPhase.SCENE_ACTIVE -> {
+                val stillActive = activeCtrl.update(dt, world.metrics)
+                if (!stillActive) {
+                    val side = activeCtrl.reEntrySide
+                    currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+                    y = world.floorLedge.topY
+                    vy = 0f
+                    if (side < 0) {
+                        x = -offscreenMargin * 0.65f
+                        facing = 1
+                        walkTargetX = world.metrics.widthPx * (0.24f + Random.nextFloat() * 0.24f)
+                    } else {
+                        x = world.metrics.widthPx + offscreenMargin * 0.65f
+                        facing = -1
+                        walkTargetX = world.metrics.widthPx * (0.52f + Random.nextFloat() * 0.24f)
+                    }
+                    specialPhase = SpecialRunPhase.STROLL_BACK_IN
+                }
+            }
+
+            SpecialRunPhase.STROLL_BACK_IN -> {
+                val speed = pack.manifest.walkSpeedDpPerSec * 1.1f * d
+                val dx = walkTargetX - x
+                if (abs(dx) <= speed * dt + 3f) {
+                    x = walkTargetX
+                    vx = 0f
+                    specialPhase = SpecialRunPhase.NONE
+                    transitionTo(CompanionState.WAVE, durationSec = 3.2f)
+                } else {
+                    facing = if (dx >= 0f) 1 else -1
+                    vx = facing * speed
+                    x += vx * dt
+                }
+            }
+
+            SpecialRunPhase.NONE -> {
+                transitionTo(CompanionState.IDLE, durationSec = 3f)
+            }
+        }
     }
 
     private fun updateIdle(world: PhysicsWorld, energy: Float) {
         vx = 0f
         vy = 0f
         if (stateTimeSec >= stateDurationSec / energy.coerceAtLeast(0.5f)) {
-            chooseNextBehavior(world, energy)
+            chooseCasualHangoutBehavior(world)
         }
     }
 
@@ -270,30 +569,20 @@ class CharacterActor(
         vx = 0f
         vy = 0f
         if (stateTimeSec >= stateDurationSec) {
-            chooseNextBehavior(world, energy)
+            chooseCasualHangoutBehavior(world)
         }
     }
 
     private fun updateWalk(dt: Float, world: PhysicsWorld, energy: Float) {
-        val d = world.metrics.density
-        val speed = pack.manifest.walkSpeedDpPerSec * d * (0.85f + 0.25f * energy)
+        val d = world.metrics.density.coerceAtLeast(1f)
+        val speed = pack.manifest.walkSpeedDpPerSec * d * (0.85f + 0.22f * energy)
         val dx = walkTargetX - x
-
         facing = if (dx >= 0f) 1 else -1
-
-        val obstacle = world.findObstacleShortcutInFront(x, y, facing)
-        if (obstacle != null && Random.nextFloat() < 0.35f) {
-            currentActivity = GroundActivityType.BONK_FALL
-            vx = 0f
-            vy = 0f
-            transitionTo(CompanionState.GROUND_ACTIVITY, durationSec = 2.6f)
-            return
-        }
 
         if (abs(dx) <= speed * dt + 2f) {
             x = walkTargetX
             vx = 0f
-            chooseNextBehavior(world, energy)
+            chooseCasualHangoutBehavior(world)
             return
         }
 
@@ -302,19 +591,29 @@ class CharacterActor(
 
         if (stateTimeSec >= stateDurationSec) {
             vx = 0f
-            chooseNextBehavior(world, energy)
+            chooseCasualHangoutBehavior(world)
         }
+    }
+
+    private fun beginLadderSequence(target: PlatformLedge, world: PhysicsWorld) {
+        hasLadderInHand = false
+        currentActivity = GroundActivityType.NONE
+        ladderTargetLedge = target
+        ladderFloorY = world.floorLedge.topY
+        ladderSide = if (target.bounds.left > 56f * world.metrics.density) -1 else 1
+        ladderScreenEdgeSide = if (x < world.metrics.widthPx * 0.5f) -1 else 1
+        transitionTo(CompanionState.FETCH_LADDER, durationSec = 14f)
     }
 
     private fun updateFetchLadder(dt: Float, world: PhysicsWorld, scale: Float) {
         val target = ladderTargetLedge?.let { world.findLedgeById(it.id) }
         if (target == null) {
             ladderTargetLedge = null
-            chooseNextBehavior(world, 1.0f)
+            chooseCasualHangoutBehavior(world)
             return
         }
 
-        val d = world.metrics.density
+        val d = world.metrics.density.coerceAtLeast(1f)
         if (y < world.floorLedge.topY - 2f) {
             vy = (vy + world.gravityPxPerSec2 * dt).coerceAtMost(world.maxFallSpeedPxPerSec)
             y = min(world.floorLedge.topY, y + vy * dt)
@@ -327,7 +626,7 @@ class CharacterActor(
 
         val edgeTargetX = if (ladderScreenEdgeSide < 0) 14f * d * scale else (world.metrics.widthPx - 14f * d * scale)
         val dx = edgeTargetX - x
-        val speed = pack.manifest.walkSpeedDpPerSec * 1.25f * d
+        val speed = pack.manifest.walkSpeedDpPerSec * 1.2f * d
 
         if (abs(dx) <= speed * dt + 3f) {
             x = edgeTargetX
@@ -342,7 +641,7 @@ class CharacterActor(
             }
             ladderTopX = if (ladderSide < 0) target.bounds.left else target.bounds.right
             ladderTopY = target.topY
-            transitionTo(CompanionState.CARRY_LADDER, durationSec = 8.0f)
+            transitionTo(CompanionState.CARRY_LADDER, durationSec = 12f)
         } else {
             facing = if (dx >= 0f) 1 else -1
             vx = facing * speed
@@ -355,20 +654,20 @@ class CharacterActor(
         if (target == null) {
             hasLadderInHand = false
             ladderTargetLedge = null
-            transitionTo(CompanionState.IDLE, durationSec = 1.5f)
+            transitionTo(CompanionState.IDLE, durationSec = 2f)
             return
         }
 
-        val d = world.metrics.density
+        val d = world.metrics.density.coerceAtLeast(1f)
         val dx = ladderBaseX - x
-        val carrySpeed = pack.manifest.walkSpeedDpPerSec * 0.92f * d
+        val carrySpeed = pack.manifest.walkSpeedDpPerSec * 0.90f * d
 
         if (abs(dx) <= carrySpeed * dt + 3f) {
             x = ladderBaseX
             vx = 0f
             ladderFloorY = world.floorLedge.topY
             facing = if (ladderSide < 0) 1 else -1
-            transitionTo(CompanionState.CLIMB_LADDER, durationSec = 9.0f)
+            transitionTo(CompanionState.CLIMB_LADDER, durationSec = 15f)
         } else {
             facing = if (dx >= 0f) 1 else -1
             vx = facing * carrySpeed
@@ -385,7 +684,7 @@ class CharacterActor(
             return
         }
 
-        val d = world.metrics.density
+        val d = world.metrics.density.coerceAtLeast(1f)
         val climbSpeed = pack.manifest.climbSpeedDpPerSec * d
         val totalRise = max(1f, world.floorLedge.topY - target.topY)
         y -= climbSpeed * dt
@@ -403,12 +702,54 @@ class CharacterActor(
             previousLedgeId = currentLedgeId
             currentLedgeId = target.id
             ladderTargetLedge = null
+            transitionTo(CompanionState.PERCH_SHORTCUT, durationSec = 62f)
+        }
+    }
 
-            if (Random.nextFloat() < 0.5f) {
-                transitionTo(CompanionState.WAVE, durationSec = 2.4f)
-            } else {
-                transitionTo(CompanionState.IDLE, durationSec = 2.0f)
+    private fun updatePerchShortcut(dt: Float, world: PhysicsWorld) {
+        val activeLedge = world.findLedgeById(currentLedgeId)
+        if (activeLedge == null || activeLedge.isFloor) {
+            startGentleDropToFloor()
+            return
+        }
+
+        val d = world.metrics.density.coerceAtLeast(1f)
+        val phase = (stateTimeSec % 16f)
+        when {
+            phase < 4.5f -> {
+                val targetX = activeLedge.centerX + 8f * d
+                val dx = targetX - x
+                if (abs(dx) > 1.5f) {
+                    facing = if (dx >= 0f) 1 else -1
+                    vx = facing * 18f * d
+                    x += vx * dt
+                } else {
+                    vx = 0f
+                }
             }
+            phase < 8.0f -> {
+                vx = 0f
+                facing = 1
+            }
+            phase < 12.5f -> {
+                val targetX = activeLedge.centerX - 8f * d
+                val dx = targetX - x
+                if (abs(dx) > 1.5f) {
+                    facing = if (dx >= 0f) 1 else -1
+                    vx = facing * 18f * d
+                    x += vx * dt
+                } else {
+                    vx = 0f
+                }
+            }
+            else -> {
+                vx = 0f
+                facing = -1
+            }
+        }
+
+        if (stateTimeSec >= stateDurationSec) {
+            startGentleDropToFloor()
         }
     }
 
@@ -424,17 +765,19 @@ class CharacterActor(
             vy = 0f
             previousLedgeId = currentLedgeId
             currentLedgeId = caught.id
-            transitionTo(CompanionState.IDLE, durationSec = 1.6f)
+            transitionTo(CompanionState.IDLE, durationSec = 2.5f)
         }
     }
 
     private fun updateGroundActivity(dt: Float, world: PhysicsWorld, scale: Float, energy: Float) {
-        val d = world.metrics.density
+        val d = world.metrics.density.coerceAtLeast(1f)
         when (currentActivity) {
             GroundActivityType.BICYCLE -> {
-                val bikeSpeed = 96f * d
-                val minX = 34f * d * scale
-                val maxX = max(minX + 20f, world.metrics.widthPx - 34f * d * scale)
+                val lapCycle = stateTimeSec % 14f
+                val speedFactor = if (lapCycle in 11.5f..13.2f) 0.45f else 1.0f
+                val bikeSpeed = 78f * d * speedFactor
+                val minX = 38f * d * scale
+                val maxX = max(minX + 20f, world.metrics.widthPx - 38f * d * scale)
                 x += facing * bikeSpeed * dt
                 if (x >= maxX) {
                     x = maxX
@@ -445,6 +788,36 @@ class CharacterActor(
                 }
                 vx = facing * bikeSpeed
             }
+            GroundActivityType.BONK_FALL -> {
+                val cycle = stateTimeSec % 32f
+                val minX = 42f * d * scale
+                val maxX = max(minX + 20f, world.metrics.widthPx - 42f * d * scale)
+                when {
+                    cycle < 4.5f -> {
+                        val jogSpeed = 74f * d
+                        x += bonkPhaseWalkDir * jogSpeed * dt
+                        if (x >= maxX) {
+                            x = maxX
+                            bonkPhaseWalkDir = -1
+                        } else if (x <= minX) {
+                            x = minX
+                            bonkPhaseWalkDir = 1
+                        }
+                        facing = bonkPhaseWalkDir
+                        vx = bonkPhaseWalkDir * jogSpeed
+                    }
+                    cycle < 18.0f -> {
+                        vx = 0f
+                    }
+                    else -> {
+                        val tiptoeSpeed = 28f * d
+                        val dir = if ((cycle.toInt() / 4) % 2 == 0) -bonkPhaseWalkDir else bonkPhaseWalkDir
+                        x = (x + dir * tiptoeSpeed * dt).coerceIn(minX, maxX)
+                        facing = dir
+                        vx = dir * tiptoeSpeed
+                    }
+                }
+            }
             else -> {
                 vx = 0f
                 vy = 0f
@@ -453,112 +826,14 @@ class CharacterActor(
 
         if (stateTimeSec >= stateDurationSec) {
             currentActivity = GroundActivityType.NONE
-            chooseNextBehavior(world, energy)
-        }
-    }
-
-    private fun beginVehicleSequence(world: PhysicsWorld, convertible: Boolean) {
-        val activeCtrl = if (convertible) controller.convertibleEvent else controller.specialEvent
-        if (activeCtrl == null) return
-
-        hasLadderInHand = false
-        ladderTargetLedge = null
-        currentActivity = GroundActivityType.NONE
-        isConvertibleRun = convertible
-
-        vehicleExitSide = if (x < world.metrics.widthPx * 0.5f) -1 else 1
-        vehiclePhase = VehiclePhase.RUN_OFF_EDGE
-        facing = vehicleExitSide
-        transitionTo(
-            if (convertible) CompanionState.CONVERTIBLE_EVENT else CompanionState.SPECIAL_EVENT,
-            durationSec = 45f
-        )
-    }
-
-    private fun updateVehicleEvent(dt: Float, world: PhysicsWorld, scale: Float) {
-        val activeCtrl = if (isConvertibleRun) controller.convertibleEvent else controller.specialEvent
-        if (activeCtrl == null) {
-            vehiclePhase = VehiclePhase.NONE
-            transitionTo(CompanionState.IDLE, durationSec = 2f)
-            return
-        }
-
-        val d = world.metrics.density
-        val offscreenMargin = 78f * d * scale
-
-        when (vehiclePhase) {
-            VehiclePhase.RUN_OFF_EDGE -> {
-                val runSpeed = pack.manifest.walkSpeedDpPerSec * 1.6f * d
-                facing = vehicleExitSide
-                vx = vehicleExitSide * runSpeed
-                x += vx * dt
-
-                if (y < world.floorLedge.topY) {
-                    vy = (vy + world.gravityPxPerSec2 * dt).coerceAtMost(world.maxFallSpeedPxPerSec)
-                    y = min(world.floorLedge.topY, y + vy * dt)
-                } else {
-                    vy = 0f
-                }
-
-                val clearedEdge = (vehicleExitSide < 0 && x < -offscreenMargin) ||
-                    (vehicleExitSide > 0 && x > world.metrics.widthPx + offscreenMargin)
-
-                if (clearedEdge) {
-                    vx = 0f
-                    vy = 0f
-                    vehiclePhase = VehiclePhase.VEHICLE_ACTIVE
-                    activeCtrl.start(
-                        exitSide = vehicleExitSide,
-                        metrics = world.metrics,
-                        ledges = world.elevatedLedges,
-                        scale = scale
-                    )
-                }
-            }
-
-            VehiclePhase.VEHICLE_ACTIVE -> {
-                val stillActive = activeCtrl.update(dt, world.metrics)
-                if (!stillActive) {
-                    val side = activeCtrl.reEntrySide
-                    currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
-                    y = world.floorLedge.topY
-                    vy = 0f
-                    if (side < 0) {
-                        x = -offscreenMargin * 0.7f
-                        facing = 1
-                        walkTargetX = world.metrics.widthPx * (0.22f + Random.nextFloat() * 0.25f)
-                    } else {
-                        x = world.metrics.widthPx + offscreenMargin * 0.7f
-                        facing = -1
-                        walkTargetX = world.metrics.widthPx * (0.53f + Random.nextFloat() * 0.25f)
-                    }
-                    vehiclePhase = VehiclePhase.STROLL_BACK_IN
-                }
-            }
-
-            VehiclePhase.STROLL_BACK_IN -> {
-                val speed = pack.manifest.walkSpeedDpPerSec * 1.15f * d
-                val dx = walkTargetX - x
-                if (abs(dx) <= speed * dt + 3f) {
-                    x = walkTargetX
-                    vx = 0f
-                    vehiclePhase = VehiclePhase.NONE
-                    transitionTo(CompanionState.WAVE, durationSec = 2.4f)
-                } else {
-                    facing = if (dx >= 0f) 1 else -1
-                    vx = facing * speed
-                    x += vx * dt
-                }
-            }
-
-            VehiclePhase.NONE -> {
-                transitionTo(CompanionState.IDLE, durationSec = 2f)
-            }
+            vx = 0f
+            val _unused = energy
+            chooseCasualHangoutBehavior(world)
         }
     }
 
     private fun updateExiting(dt: Float, world: PhysicsWorld, scale: Float) {
-        val d = world.metrics.density
+        val d = world.metrics.density.coerceAtLeast(1f)
         val margin = 88f * d * scale
         val exitSpeed = pack.manifest.walkSpeedDpPerSec * 3.4f * d
 
@@ -578,65 +853,22 @@ class CharacterActor(
         }
     }
 
-    private fun beginLadderSequence(target: PlatformLedge, world: PhysicsWorld) {
-        hasLadderInHand = false
-        currentActivity = GroundActivityType.NONE
-        ladderTargetLedge = target
-        ladderFloorY = world.floorLedge.topY
-        ladderSide = if (target.bounds.left > 56f * world.metrics.density) -1 else 1
-        ladderScreenEdgeSide = if (x < world.metrics.widthPx * 0.5f) -1 else 1
-        transitionTo(CompanionState.FETCH_LADDER, durationSec = 10f)
-    }
-
-    private fun chooseNextBehavior(world: PhysicsWorld, energy: Float) {
+    private fun chooseCasualHangoutBehavior(world: PhysicsWorld) {
         val m = pack.manifest
         val currentLedge = world.findLedgeById(currentLedgeId) ?: world.floorLedge
-        val isOnFloor = currentLedge.isFloor
-        val hasIcons = world.elevatedLedges.isNotEmpty()
+        val d = world.metrics.density.coerceAtLeast(1f)
 
-        val wIdle = m.idleWeight / energy.coerceAtLeast(0.5f)
-        val wWalk = if (currentLedge.width >= 34f * world.metrics.density) m.walkWeight else 0.05f
-        val wLadder = if (hasIcons) m.ladderIconWeight * energy else 0.02f
-        val wWave = m.waveWeight
-        val wActivity = m.activityWeight
-
-        val total = wIdle + wWalk + wLadder + wWave + wActivity
+        val total = m.idleWeight + m.walkWeight + m.waveWeight
         var roll = Random.nextFloat() * total
 
-        roll -= wLadder
-        if (roll <= 0f && hasIcons) {
-            val target = world.pickShortcutForLadder(currentLedgeId, previousLedgeId)
-            if (target != null) {
-                beginLadderSequence(target, world)
-                return
-            }
-        }
-
-        roll -= wActivity
+        roll -= m.walkWeight
         if (roll <= 0f) {
-            val chosenActivity = if (isOnFloor) {
-                listOf(
-                    GroundActivityType.CAMPFIRE,
-                    GroundActivityType.READING_LAMP,
-                    GroundActivityType.BASKETBALL,
-                    GroundActivityType.BICYCLE
-                ).random()
-            } else {
-                GroundActivityType.READING_LAMP
-            }
-            triggerImmediateActivity(chosenActivity, world)
-            return
-        }
-
-        roll -= wWalk
-        if (roll <= 0f) {
-            val d = world.metrics.density
-            val pad = if (isOnFloor) 30f * d else 6f * d
+            val pad = if (currentLedge.isFloor) 34f * d else 6f * d
             val minX = currentLedge.bounds.left + pad
             val maxX = max(minX, currentLedge.bounds.right - pad)
 
-            if (maxX - minX > 12f * d) {
-                val maxStride = if (isOnFloor) 220f * d else currentLedge.width
+            if (maxX - minX > 16f * d) {
+                val maxStride = if (currentLedge.isFloor) 210f * d else currentLedge.width
                 val rawTarget = minX + Random.nextFloat() * (maxX - minX)
                 walkTargetX = if (abs(rawTarget - x) > maxStride) {
                     x + (if (rawTarget > x) 1f else -1f) * maxStride
@@ -644,23 +876,18 @@ class CharacterActor(
                     rawTarget
                 }.coerceIn(minX, maxX)
 
-                transitionTo(CompanionState.WALK, durationSec = 4.2f)
+                transitionTo(CompanionState.WALK, durationSec = 4.5f)
                 return
             }
         }
 
-        roll -= wWave
+        roll -= m.waveWeight
         if (roll <= 0f) {
-            transitionTo(CompanionState.WAVE, durationSec = 2.5f + Random.nextFloat() * 0.8f)
+            transitionTo(CompanionState.WAVE, durationSec = 3.0f + Random.nextFloat() * 1.2f)
             return
         }
 
-        if (!isOnFloor && Random.nextFloat() < 0.25f) {
-            startGentleDropToFloor()
-            return
-        }
-
-        transitionTo(CompanionState.IDLE, durationSec = 2.0f + Random.nextFloat() * 2.5f)
+        transitionTo(CompanionState.IDLE, durationSec = 3.0f + Random.nextFloat() * 3.5f)
     }
 
     private fun startGentleDropToFloor() {
@@ -709,6 +936,7 @@ class CharacterActor(
             state == CompanionState.WALK ||
             (state == CompanionState.FETCH_LADDER && y >= ladderFloorY - 4f * d) ||
             state == CompanionState.CARRY_LADDER ||
+            state == CompanionState.PERCH_SHORTCUT ||
             state == CompanionState.WAVE ||
             state == CompanionState.GROUND_ACTIVITY
 
@@ -716,9 +944,19 @@ class CharacterActor(
             state == CompanionState.FETCH_LADDER ||
                 state == CompanionState.CARRY_LADDER ||
                 state == CompanionState.EXITING -> CompanionState.WALK
-            (state == CompanionState.SPECIAL_EVENT || state == CompanionState.CONVERTIBLE_EVENT) &&
-                (vehiclePhase == VehiclePhase.RUN_OFF_EDGE || vehiclePhase == VehiclePhase.STROLL_BACK_IN) ->
+            (state == CompanionState.SPECIAL_EVENT ||
+                state == CompanionState.CONVERTIBLE_EVENT ||
+                state == CompanionState.PLANE_STORY_EVENT) &&
+                (specialPhase == SpecialRunPhase.RUN_OFF_EDGE || specialPhase == SpecialRunPhase.STROLL_BACK_IN) ->
                 CompanionState.WALK
+            state == CompanionState.PERCH_SHORTCUT -> {
+                val p = stateTimeSec % 16f
+                when {
+                    abs(vx) > 2f -> CompanionState.WALK
+                    p in 4.8f..7.6f || p in 12.8f..15.6f -> CompanionState.WAVE
+                    else -> CompanionState.PERCH_SHORTCUT
+                }
+            }
             else -> state
         }
 
@@ -730,6 +968,7 @@ class CharacterActor(
             facing = facing,
             state = reportedState,
             stateTimeSec = stateTimeSec,
+            stateDurationSec = stateDurationSec,
             isGrounded = grounded,
             activityType = currentActivity,
             ladderInfo = ladderInfo

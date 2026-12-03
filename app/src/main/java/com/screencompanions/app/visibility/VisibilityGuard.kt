@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
@@ -13,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
@@ -27,6 +29,7 @@ class VisibilityGuard(
     private val powerManager = context.getSystemService(PowerManager::class.java)
     private val keyguardManager = context.getSystemService(KeyguardManager::class.java)
     private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val displayManager = context.getSystemService(DisplayManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isScreenInteractive: Boolean = true
@@ -43,21 +46,43 @@ class VisibilityGuard(
     private var lastVideoTreeScanMs: Long = 0L
     private var lastPublishedState: VisibilityState? = null
 
+    private val postWakePollRunnable = Runnable {
+        refreshLockAndScreenState()
+        evaluateAndPublish()
+        if (isScreenInteractive && !isDeviceLocked) {
+            onScreenWoke()
+        }
+    }
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    mainHandler.removeCallbacks(postWakePollRunnable)
                     isScreenInteractive = false
                     evaluateAndPublish()
                 }
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT -> {
-                    refreshLockAndScreenState()
-                    evaluateAndPublish()
-                    if (isScreenInteractive && !isDeviceLocked) {
-                        onScreenWoke()
-                    }
+                    schedulePostWakeChecks()
                 }
+            }
+        }
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            val defaultDisplay = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+            val state = defaultDisplay?.state ?: Display.STATE_ON
+            if (state == Display.STATE_OFF || state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND) {
+                mainHandler.removeCallbacks(postWakePollRunnable)
+                isScreenInteractive = false
+                evaluateAndPublish()
+            } else if (state == Display.STATE_ON) {
+                schedulePostWakeChecks()
             }
         }
     }
@@ -82,8 +107,10 @@ class VisibilityGuard(
             context,
             screenReceiver,
             filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
+
+        displayManager?.registerDisplayListener(displayListener, mainHandler)
 
         audioManager?.let { am ->
             updateAudioSignals(am.activePlaybackConfigurations)
@@ -95,6 +122,7 @@ class VisibilityGuard(
 
     fun stop() {
         runCatching { context.unregisterReceiver(screenReceiver) }
+        runCatching { displayManager?.unregisterDisplayListener(displayListener) }
         runCatching { audioManager?.unregisterAudioPlaybackCallback(audioPlaybackCallback) }
         mainHandler.removeCallbacksAndMessages(null)
     }
@@ -144,8 +172,20 @@ class VisibilityGuard(
         evaluateAndPublish()
     }
 
+    private fun schedulePostWakeChecks() {
+        mainHandler.removeCallbacks(postWakePollRunnable)
+        refreshLockAndScreenState()
+        evaluateAndPublish()
+        if (isScreenInteractive && !isDeviceLocked) {
+            onScreenWoke()
+        }
+        mainHandler.postDelayed(postWakePollRunnable, 280L)
+        mainHandler.postDelayed(postWakePollRunnable, 850L)
+    }
+
     private fun refreshLockAndScreenState() {
-        isScreenInteractive = powerManager?.isInteractive ?: true
+        val displayOn = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
+        isScreenInteractive = (powerManager?.isInteractive ?: true) && displayOn
         isDeviceLocked = keyguardManager?.isKeyguardLocked ?: false
     }
 

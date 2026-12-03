@@ -25,7 +25,7 @@ data class CompanionSettings(
     val enabledCharacterIds: Set<String> = setOf(CompanionPreferences.DEFAULT_CHARACTER_ID),
     val characterScale: Float = 1.0f,
     val activityEnergy: Float = 1.0f,
-    val biplaneIntervalMinutes: Int = 10
+    val animationIntervalSeconds: Int = 180
 )
 
 class CompanionPreferences(context: Context) {
@@ -41,6 +41,8 @@ class CompanionPreferences(context: Context) {
             }
         }
         .map { prefs ->
+            val legacyMinutes = prefs[KEY_LEGACY_BIPLANE_MIN]
+            val defaultSec = if (legacyMinutes != null) (legacyMinutes * 60).coerceIn(90, 1800) else 180
             CompanionSettings(
                 manualPaused = prefs[KEY_MANUAL_PAUSED] ?: false,
                 quietPackages = prefs[KEY_QUIET_PACKAGES] ?: emptySet(),
@@ -48,7 +50,8 @@ class CompanionPreferences(context: Context) {
                     ?: setOf(DEFAULT_CHARACTER_ID),
                 characterScale = (prefs[KEY_CHARACTER_SCALE] ?: 1.0f).coerceIn(0.75f, 2.0f),
                 activityEnergy = (prefs[KEY_ACTIVITY_ENERGY] ?: 1.0f).coerceIn(0.5f, 2.0f),
-                biplaneIntervalMinutes = (prefs[KEY_BIPLANE_INTERVAL_MIN] ?: 10).coerceIn(2, 60)
+                animationIntervalSeconds = (prefs[KEY_ANIMATION_INTERVAL_SEC] ?: defaultSec)
+                    .coerceIn(90, 1800)
             )
         }
 
@@ -81,9 +84,9 @@ class CompanionPreferences(context: Context) {
         }
     }
 
-    suspend fun setBiplaneIntervalMinutes(minutes: Int) {
+    suspend fun setAnimationIntervalSeconds(seconds: Int) {
         appContext.companionDataStore.edit { prefs ->
-            prefs[KEY_BIPLANE_INTERVAL_MIN] = minutes.coerceIn(2, 60)
+            prefs[KEY_ANIMATION_INTERVAL_SEC] = seconds.coerceIn(90, 1800)
         }
     }
 
@@ -106,6 +109,7 @@ class CompanionPreferences(context: Context) {
         private val KEY_ENABLED_CHARACTERS = stringSetPreferencesKey("enabled_characters")
         private val KEY_CHARACTER_SCALE = floatPreferencesKey("character_scale")
         private val KEY_ACTIVITY_ENERGY = floatPreferencesKey("activity_energy")
-        private val KEY_BIPLANE_INTERVAL_MIN = intPreferencesKey("biplane_interval_minutes")
+        private val KEY_ANIMATION_INTERVAL_SEC = intPreferencesKey("animation_interval_seconds")
+        private val KEY_LEGACY_BIPLANE_MIN = intPreferencesKey("biplane_interval_minutes")
     }
 }

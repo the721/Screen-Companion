@@ -12,11 +12,13 @@ enum class CompanionState {
     FETCH_LADDER,
     CARRY_LADDER,
     CLIMB_LADDER,
+    PERCH_SHORTCUT,
     DROP_DOWN,
     WAVE,
     GROUND_ACTIVITY,
     SPECIAL_EVENT,
     CONVERTIBLE_EVENT,
+    PLANE_STORY_EVENT,
     EXITING
 }
 
@@ -24,15 +26,13 @@ data class CharacterManifest(
     val id: String,
     val displayName: String,
     val subtitle: String,
-    val widthDp: Float = 44f,
-    val heightDp: Float = 48f,
-    val walkSpeedDpPerSec: Float = 58f,
-    val climbSpeedDpPerSec: Float = 54f,
-    val idleWeight: Float = 0.22f,
-    val walkWeight: Float = 0.26f,
-    val ladderIconWeight: Float = 0.24f,
-    val waveWeight: Float = 0.12f,
-    val activityWeight: Float = 0.16f,
+    val widthDp: Float = 46f,
+    val heightDp: Float = 50f,
+    val walkSpeedDpPerSec: Float = 56f,
+    val climbSpeedDpPerSec: Float = 52f,
+    val idleWeight: Float = 0.38f,
+    val walkWeight: Float = 0.46f,
+    val waveWeight: Float = 0.16f,
     val supportsSpecialEvent: Boolean = false,
     val specialEventLabel: String = ""
 ) {
@@ -43,15 +43,13 @@ data class CharacterManifest(
                 id = obj.getString("id"),
                 displayName = obj.getString("displayName"),
                 subtitle = obj.optString("subtitle", ""),
-                widthDp = obj.optDouble("widthDp", 44.0).toFloat(),
-                heightDp = obj.optDouble("heightDp", 48.0).toFloat(),
-                walkSpeedDpPerSec = obj.optDouble("walkSpeedDpPerSec", 58.0).toFloat(),
-                climbSpeedDpPerSec = obj.optDouble("climbSpeedDpPerSec", 54.0).toFloat(),
-                idleWeight = obj.optDouble("idleWeight", 0.22).toFloat(),
-                walkWeight = obj.optDouble("walkWeight", 0.26).toFloat(),
-                ladderIconWeight = obj.optDouble("ladderIconWeight", 0.24).toFloat(),
-                waveWeight = obj.optDouble("waveWeight", 0.12).toFloat(),
-                activityWeight = obj.optDouble("activityWeight", 0.16).toFloat(),
+                widthDp = obj.optDouble("widthDp", 46.0).toFloat(),
+                heightDp = obj.optDouble("heightDp", 50.0).toFloat(),
+                walkSpeedDpPerSec = obj.optDouble("walkSpeedDpPerSec", 56.0).toFloat(),
+                climbSpeedDpPerSec = obj.optDouble("climbSpeedDpPerSec", 52.0).toFloat(),
+                idleWeight = obj.optDouble("idleWeight", 0.38).toFloat(),
+                walkWeight = obj.optDouble("walkWeight", 0.46).toFloat(),
+                waveWeight = obj.optDouble("waveWeight", 0.16).toFloat(),
                 supportsSpecialEvent = obj.optBoolean("supportsSpecialEvent", false),
                 specialEventLabel = obj.optString("specialEventLabel", "")
             )
@@ -75,6 +73,7 @@ data class ActorSnapshot(
     val facing: Int,
     val state: CompanionState,
     val stateTimeSec: Float,
+    val stateDurationSec: Float,
     val isGrounded: Boolean,
     val activityType: GroundActivityType = GroundActivityType.NONE,
     val ladderInfo: LadderRenderInfo? = null
@@ -100,6 +99,9 @@ interface CharacterVisualController {
         get() = null
 
     val convertibleEvent: SpecialEventController?
+        get() = null
+
+    val planeStoryEvent: SpecialEventController?
         get() = null
 
     fun onHiddenReset() {}

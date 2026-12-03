@@ -74,10 +74,37 @@ enum class GroundActivityType {
     BONK_FALL
 }
 
-sealed interface StageCommand {
-    data object TriggerWave : StageCommand
-    data object TriggerBiplane : StageCommand
-    data object TriggerConvertible : StageCommand
-    data object ClimbIconWithLadder : StageCommand
-    data class TriggerActivity(val activity: GroundActivityType) : StageCommand
+/**
+ * All major 60s+ animations managed by the non-repeating scheduler.
+ * CharacterActor guarantees the same MajorSceneType never plays twice in a row.
+ */
+enum class MajorSceneType {
+    RED_BIPLANE,
+    RED_CONVERTIBLE,
+    PLANE_BUILDER_STORY,
+    LADDER_SHORTCUT,
+    CAMPFIRE,
+    READING_LAMP,
+    BASKETBALL,
+    BICYCLE,
+    BONK_FALL
 }
+
+sealed interface StageCommand {
+    val requireHomeScreen: Boolean
+
+    data class TriggerWave(override val requireHomeScreen: Boolean = true) : StageCommand
+    data class TriggerBiplane(override val requireHomeScreen: Boolean = true) : StageCommand
+    data class TriggerConvertible(override val requireHomeScreen: Boolean = true) : StageCommand
+    data class TriggerPlaneStory(override val requireHomeScreen: Boolean = true) : StageCommand
+    data class ClimbIconWithLadder(override val requireHomeScreen: Boolean = true) : StageCommand
+    data class TriggerActivity(
+        val activity: GroundActivityType,
+        override val requireHomeScreen: Boolean = true
+    ) : StageCommand
+}
+
+data class StageCommandEnvelope(
+    val id: Long,
+    val command: StageCommand
+)
