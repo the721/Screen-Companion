@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,17 +54,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.screencompanions.app.R
+import com.screencompanions.app.characters.aviator.AceCartoonRig
+import com.screencompanions.app.characters.aviator.AceExpression
+import com.screencompanions.app.characters.aviator.AcePose3D
+import com.screencompanions.app.characters.aviator.Rig3DMath
+import com.screencompanions.app.characters.aviator.ScarfPhysics
 import com.screencompanions.app.data.CompanionPreferences
 import com.screencompanions.app.data.CompanionSettings
 import com.screencompanions.app.engine.CharacterPack
@@ -74,7 +85,9 @@ import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class InstalledAppItem(
     val label: String,
@@ -175,6 +188,8 @@ private fun HangarControlScreen(
         ) {
             HangarHeaderBanner()
 
+            LivePreview3DCard(characterScale = settings.characterScale)
+
             OverlayStatusCard(
                 serviceConnected = serviceConnected,
                 statusLabel = visibilityState.statusLabel,
@@ -262,10 +277,144 @@ private fun HangarHeaderBanner() {
                 color = Color.White
             )
             Text(
-                text = "Illustrated High-FPS Screen Companions",
+                text = "3D Volumetric Storybook Screen Companions",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFD6E3FF)
             )
+        }
+    }
+}
+
+@Composable
+private fun LivePreview3DCard(characterScale: Float) {
+    val density = LocalDensity.current.density.coerceAtLeast(1f)
+    val rig = remember { AceCartoonRig() }
+    val scarf = remember { ScarfPhysics(nodeCount = 7) }
+    val pose = remember { AcePose3D() }
+    var animTimeSec by remember { mutableFloatStateOf(0f) }
+    var lastDt by remember { mutableFloatStateOf(1f / 60f) }
+
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val dt = if (lastNanos == 0L) 1f / 60f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = frameNanos
+                lastDt = dt
+                animTimeSec = (animTimeSec + dt) % 3600f
+            }
+        }
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Live 3D Stage Preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Scale ${(characterScale * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF22334D), Color(0xFF3E5676), Color(0xFF5D6C82))
+                        )
+                    )
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val previewScale = (characterScale * 1.45f).coerceIn(1.1f, 2.4f)
+                    val u = density * previewScale
+                    val cx = size.width * 0.5f
+                    val groundY = size.height * 0.84f
+
+                    val t = animTimeSec
+                    val bodyYaw = sin(t * 0.95f) * 62f
+                    val headYaw = sin(t * 1.25f) * 72f
+                    val blinkPhase = t % 3.8f
+                    val blink = if (blinkPhase < 0.14f) sin((blinkPhase / 0.14f) * Math.PI.toFloat()) else 0f
+                    val waveWindow = (t % 7.5f) in 1.2f..3.6f
+
+                    pose.bodyYawDeg = bodyYaw
+                    pose.headYawDeg = headYaw
+                    pose.headPitchDeg = sin(t * 1.6f) * 5f
+                    pose.headRollDeg = sin(t * 1.1f) * 5f
+                    pose.torsoLeanDeg = 0f
+                    pose.squashY = 1f + sin(t * 2.8f) * 0.015f
+                    pose.squashX = 1f / pose.squashY
+                    pose.isSeated = false
+                    pose.strideFraction = 0f
+                    pose.backFootLiftDp = 0f
+                    pose.frontFootLiftDp = 0f
+                    pose.tailWagDeg = -22f + sin(t * 9f) * 18f
+                    pose.earSwingDeg = 8f + sin(t * 2.8f) * 5f
+                    pose.blinkAmount = blink
+                    pose.expression = if (waveWindow) AceExpression.BIG_GRIN else AceExpression.CHEERFUL
+                    pose.wearReadingGlasses = false
+                    pose.gogglesOverEyes = false
+                    pose.warmLightStrength = 0.25f
+                    pose.warmLightDirX = -1f
+                    pose.farArm.set(angleDeg = 12f, elbowBendDeg = 14f, lengthDp = 8.4f, visible = true)
+                    pose.nearArm.set(
+                        angleDeg = if (waveWindow) -132f + sin(t * 10.5f) * 24f else 10f,
+                        elbowBendDeg = 18f,
+                        lengthDp = if (waveWindow) 10.0f else 8.8f,
+                        visible = true
+                    )
+
+                    val sinBodyY = sin(Rig3DMath.degToRad(bodyYaw))
+                    val cosBodyY = cos(Rig3DMath.degToRad(bodyYaw))
+                    scarf.update(
+                        dt = lastDt,
+                        anchorX = cx - sinBodyY * 2.2f * u,
+                        anchorY = groundY - 21.2f * u,
+                        trailingDir = if (sinBodyY >= 0f) -1 else 1,
+                        density = density,
+                        scale = previewScale,
+                        windStrengthDpPerSec = 38f,
+                        segmentLengthDp = 4.4f,
+                        trailingZ = -cosBodyY
+                    )
+
+                    drawIntoCanvas { canvas ->
+                        val nc = canvas.nativeCanvas
+                        rig.materials.drawSoftShadow(nc, cx, groundY + 0.5f * u, 16f * u, 3.6f * u, 1.0f)
+
+                        nc.save()
+                        nc.translate(cx, groundY)
+                        rig.drawBackAndTorso3D(nc, pose, u)
+                        nc.restore()
+
+                        scarf.draw(nc, density = density, scale = previewScale, baseHalfWidthDp = 2.8f)
+
+                        nc.save()
+                        nc.translate(cx, groundY)
+                        rig.drawCollarHeadAndFrontArm3D(nc, pose, u)
+                        nc.restore()
+                    }
+                }
+            }
         }
     }
 }

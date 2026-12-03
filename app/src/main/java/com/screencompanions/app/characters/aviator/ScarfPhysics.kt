@@ -2,20 +2,26 @@ package com.screencompanions.app.characters.aviator
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 class ScarfPhysics(
-    private val nodeCount: Int = 6
+    private val nodeCount: Int = 7
 ) {
     private val nodeX = FloatArray(nodeCount)
     private val nodeY = FloatArray(nodeCount)
+    private val nodeZ = FloatArray(nodeCount)
     private val prevX = FloatArray(nodeCount)
     private val prevY = FloatArray(nodeCount)
+    private val prevZ = FloatArray(nodeCount)
 
     private val upperX = FloatArray(nodeCount)
     private val upperY = FloatArray(nodeCount)
@@ -29,34 +35,46 @@ class ScarfPhysics(
     private val shadePath = Path()
     private val highlightPath = Path()
     private val creasePath = Path()
+    private val shaderMatrix = Matrix()
+
+    private val clothShader = LinearGradient(
+        0f, -1f, 0f, 1f,
+        intArrayOf(
+            Color.parseColor("#F45A5A"),
+            Color.parseColor("#DC2828"),
+            Color.parseColor("#8F1418")
+        ),
+        floatArrayOf(0f, 0.48f, 1f),
+        Shader.TileMode.CLAMP
+    )
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#DC2F2F")
+        shader = clothShader
     }
 
     private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#9B191D")
+        color = Color.argb(68, 92, 10, 14)
     }
 
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#F46060")
+        color = Color.argb(170, 255, 165, 165)
     }
 
     private val creasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#781115")
+        color = Color.argb(120, 102, 14, 18)
     }
 
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#1C1A19")
+        color = Color.parseColor("#231C19")
     }
 
     fun reset() {
@@ -74,8 +92,10 @@ class ScarfPhysics(
             val py = anchorY + i * (segmentLengthPx * 0.12f)
             nodeX[i] = px
             nodeY[i] = py
+            nodeZ[i] = 0f
             prevX[i] = px
             prevY[i] = py
+            prevZ[i] = 0f
         }
         initialized = true
     }
@@ -88,7 +108,8 @@ class ScarfPhysics(
         density: Float,
         scale: Float,
         windStrengthDpPerSec: Float = 44f,
-        segmentLengthDp: Float = 4.5f
+        segmentLengthDp: Float = 4.5f,
+        trailingZ: Float = 0f
     ) {
         val unit = density.coerceAtLeast(1f) * scale
         val segLen = (segmentLengthDp * unit).coerceAtLeast(2f)
@@ -104,54 +125,66 @@ class ScarfPhysics(
             return
         }
 
-        val flutterSpeed = (6.5f + windStrengthDpPerSec * 0.05f).coerceAtMost(16f)
+        val flutterSpeed = (6.8f + windStrengthDpPerSec * 0.052f).coerceAtMost(16.5f)
         windPhase = (windPhase + dt * flutterSpeed) % (Math.PI.toFloat() * 20f)
 
         val steps = if (dt > 0.018f) 2 else 1
         val subDt = dt / steps
 
         val windPushPx = dir * windStrengthDpPerSec * unit * subDt
+        val windPushZ = trailingZ * windStrengthDpPerSec * 0.45f * unit * subDt
         val gentleGravityPx = 13f * unit * subDt
 
         repeat(steps) {
             nodeX[0] = anchorX
             nodeY[0] = anchorY
+            nodeZ[0] = 0f
             prevX[0] = anchorX
             prevY[0] = anchorY
+            prevZ[0] = 0f
 
             for (i in 1 until nodeCount) {
                 val vx = (nodeX[i] - prevX[i]) * DAMPING
                 val vy = (nodeY[i] - prevY[i]) * DAMPING
+                val vz = (nodeZ[i] - prevZ[i]) * DAMPING
 
                 prevX[i] = nodeX[i]
                 prevY[i] = nodeY[i]
+                prevZ[i] = nodeZ[i]
 
                 val tailFactor = i.toFloat() / (nodeCount - 1).toFloat()
-                val wave = sin(windPhase - i * 0.92f) * (2.8f * unit * tailFactor) * (subDt * 10f)
+                val waveY = sin(windPhase - i * 0.92f) * (2.8f * unit * tailFactor) * (subDt * 10f)
+                val waveZ = cos(windPhase * 0.85f - i * 0.78f) * (2.2f * unit * tailFactor) * (subDt * 10f)
                 val gust = (0.85f + 0.25f * cos(windPhase * 0.6f + i * 0.4f))
 
                 nodeX[i] += vx + windPushPx * gust * (0.65f + 0.55f * tailFactor)
-                nodeY[i] += vy + gentleGravityPx * (1f - 0.55f * tailFactor) + wave
+                nodeY[i] += vy + gentleGravityPx * (1f - 0.55f * tailFactor) + waveY
+                nodeZ[i] += vz + windPushZ * (0.5f + 0.5f * tailFactor) + waveZ
             }
 
             repeat(CONSTRAINT_ITERATIONS) {
                 nodeX[0] = anchorX
                 nodeY[0] = anchorY
+                nodeZ[0] = 0f
 
                 for (i in 0 until nodeCount - 1) {
                     val dx = nodeX[i + 1] - nodeX[i]
                     val dy = nodeY[i + 1] - nodeY[i]
-                    val dist = max(0.001f, hypot(dx.toDouble(), dy.toDouble()).toFloat())
+                    val dz = nodeZ[i + 1] - nodeZ[i]
+                    val dist = max(0.001f, hypot(hypot(dx.toDouble(), dy.toDouble()), dz.toDouble()).toFloat())
                     val diff = (dist - segLen) / dist
 
                     if (i == 0) {
                         nodeX[1] -= dx * diff
                         nodeY[1] -= dy * diff
+                        nodeZ[1] -= dz * diff
                     } else {
                         nodeX[i] += dx * diff * 0.35f
                         nodeY[i] += dy * diff * 0.35f
+                        nodeZ[i] += dz * diff * 0.35f
                         nodeX[i + 1] -= dx * diff * 0.65f
                         nodeY[i + 1] -= dy * diff * 0.65f
+                        nodeZ[i + 1] -= dz * diff * 0.65f
                     }
                 }
             }
@@ -167,6 +200,10 @@ class ScarfPhysics(
         if (!initialized) return
         val unit = density.coerceAtLeast(1f) * scale
 
+        var minY = nodeY[0]
+        var maxY = nodeY[0]
+        var avgX = 0f
+
         for (i in 0 until nodeCount) {
             val prevIdx = max(0, i - 1)
             val nextIdx = (i + 1).coerceAtMost(nodeCount - 1)
@@ -178,14 +215,21 @@ class ScarfPhysics(
             val ny = tx / len
 
             val t = i.toFloat() / (nodeCount - 1).toFloat()
-            // Organic cloth silhouette: snug at collar knot, billowing fuller toward the swallowtail tip
-            val halfW = baseHalfWidthDp * unit * (0.78f + 0.52f * sin(t * 2.35f).coerceAtLeast(0.15f))
+            // Subtle 3D cloth twist + foreshortening along Z
+            val twistMod = 0.86f + 0.14f * cos(windPhase * 0.7f - i * 0.65f)
+            val zScale = (1f + nodeZ[i] / (110f * unit)).coerceIn(0.84f, 1.18f)
+            val halfW = baseHalfWidthDp * unit * (0.78f + 0.52f * sin(t * 2.35f).coerceAtLeast(0.15f)) * twistMod * zScale
 
             upperX[i] = nodeX[i] + nx * halfW
             upperY[i] = nodeY[i] + ny * halfW
             lowerX[i] = nodeX[i] - nx * halfW
             lowerY[i] = nodeY[i] - ny * halfW
+
+            minY = min(minY, min(upperY[i], lowerY[i]))
+            maxY = max(maxY, max(upperY[i], lowerY[i]))
+            avgX += nodeX[i]
         }
+        avgX /= nodeCount.toFloat()
 
         val last = nodeCount - 1
         val prev = nodeCount - 2
@@ -195,7 +239,7 @@ class ScarfPhysics(
         val notchX = nodeX[last] - (tailDx / tailLen) * (3.2f * unit)
         val notchY = nodeY[last] - (tailDy / tailLen) * (3.2f * unit)
 
-        // Smooth quadratic Bezier spline along top & bottom edges (zero sharp polygon corners!)
+        // Smooth quadratic Bezier spline along top & bottom edges
         ribbonPath.reset()
         ribbonPath.moveTo(upperX[0], upperY[0])
         for (i in 1 until last) {
@@ -214,7 +258,15 @@ class ScarfPhysics(
         ribbonPath.lineTo(lowerX[0], lowerY[0])
         ribbonPath.close()
 
-        // Cel-shaded lower half cloth fold
+        // Volumetric vertical cloth shading across ribbon span
+        val halfSpan = ((maxY - minY) * 0.5f).coerceAtLeast(2f * unit)
+        val midY = (minY + maxY) * 0.5f
+        shaderMatrix.reset()
+        shaderMatrix.postScale(1f, halfSpan)
+        shaderMatrix.postTranslate(avgX, midY)
+        clothShader.setLocalMatrix(shaderMatrix)
+
+        // Lower half cloth fold shadow
         shadePath.reset()
         shadePath.moveTo(nodeX[0], nodeY[0])
         for (i in 1..last) {
@@ -227,7 +279,6 @@ class ScarfPhysics(
         }
         shadePath.close()
 
-        // Top highlight ribbon & subtle center cloth crease
         highlightPath.reset()
         highlightPath.moveTo((upperX[0] + nodeX[0]) * 0.5f, (upperY[0] + nodeY[0]) * 0.5f)
         for (i in 1 until last) {
@@ -240,9 +291,9 @@ class ScarfPhysics(
             creasePath.lineTo(nodeX[i], nodeY[i])
         }
 
-        outlinePaint.strokeWidth = (1.68f * unit).coerceAtLeast(1.5f)
-        highlightPaint.strokeWidth = (1.1f * unit).coerceAtLeast(1.0f)
-        creasePaint.strokeWidth = (0.95f * unit).coerceAtLeast(0.85f)
+        outlinePaint.strokeWidth = (1.62f * unit).coerceAtLeast(1.45f)
+        highlightPaint.strokeWidth = (1.05f * unit).coerceAtLeast(0.95f)
+        creasePaint.strokeWidth = (0.90f * unit).coerceAtLeast(0.80f)
 
         canvas.drawPath(ribbonPath, fillPaint)
         canvas.drawPath(shadePath, shadePaint)

@@ -19,6 +19,7 @@ enum class CompanionState {
     SPECIAL_EVENT,
     CONVERTIBLE_EVENT,
     PLANE_STORY_EVENT,
+    CAMPFIRE_STORY_EVENT,
     EXITING
 }
 
@@ -102,6 +103,9 @@ interface CharacterVisualController {
         get() = null
 
     val planeStoryEvent: SpecialEventController?
+        get() = null
+
+    val campfireStoryEvent: SpecialEventController?
         get() = null
 
     fun onHiddenReset() {}

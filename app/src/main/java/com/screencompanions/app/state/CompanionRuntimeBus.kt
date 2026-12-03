@@ -56,6 +56,21 @@ object CompanionRuntimeBus {
     private val _latestCommand = MutableStateFlow<StageCommandEnvelope?>(null)
     val latestCommand: StateFlow<StageCommandEnvelope?> = _latestCommand.asStateFlow()
 
+    // Active only while Ace's biplane is flying so hardware motion sensors stay off otherwise
+    private val _isPlaneAirborne = MutableStateFlow(false)
+    val isPlaneAirborne: StateFlow<Boolean> = _isPlaneAirborne.asStateFlow()
+
+    @Volatile var motionTurbulenceIntensity: Float = 0f
+        private set
+    @Volatile var motionImpulseX: Float = 0f
+        private set
+    @Volatile var motionImpulseY: Float = 0f
+        private set
+    @Volatile var motionRollImpulse: Float = 0f
+        private set
+    @Volatile var motionLastUpdateMs: Long = 0L
+        private set
+
     fun setServiceConnected(connected: Boolean) {
         _serviceConnected.value = connected
     }
@@ -109,5 +124,33 @@ object CompanionRuntimeBus {
         if (_latestCommand.value?.id == id) {
             _latestCommand.value = null
         }
+    }
+
+    fun setPlaneAirborne(airborne: Boolean) {
+        _isPlaneAirborne.value = airborne
+        if (!airborne) {
+            clearMotionTurbulence()
+        }
+    }
+
+    fun updateMotionTurbulence(
+        intensity: Float,
+        impulseX: Float,
+        impulseY: Float,
+        rollImpulse: Float
+    ) {
+        motionTurbulenceIntensity = intensity.coerceIn(0f, 1f)
+        motionImpulseX = impulseX.coerceIn(-1f, 1f)
+        motionImpulseY = impulseY.coerceIn(-1f, 1f)
+        motionRollImpulse = rollImpulse.coerceIn(-1f, 1f)
+        motionLastUpdateMs = SystemClock.uptimeMillis()
+    }
+
+    fun clearMotionTurbulence() {
+        motionTurbulenceIntensity = 0f
+        motionImpulseX = 0f
+        motionImpulseY = 0f
+        motionRollImpulse = 0f
+        motionLastUpdateMs = 0L
     }
 }

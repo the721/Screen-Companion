@@ -32,8 +32,21 @@ class PlaneBuilderStory(
 
     private val props = PlaneStoryPropsRenderer(rig)
     private val biplaneRenderer = IllustratedBiplaneRenderer(rig)
-    private val scarf = ScarfPhysics(nodeCount = 6)
-    private val flightScarf = ScarfPhysics(nodeCount = 6)
+    private val scarf = ScarfPhysics(nodeCount = 7)
+    private val flightScarf = ScarfPhysics(nodeCount = 7)
+    private val storyPose = AcePose3D()
+    private val pawOffsetOut = FloatArray(2)
+
+    private val bodyYawSpring = SpringScalar(74f)
+    private val headYawSpring = SpringScalar(74f)
+    private val headPitchSpring = SpringScalar(0f)
+    private val headRollSpring = SpringScalar(0f)
+    private val flightBankSpring = SpringScalar(0f)
+    private val flightHeadYawSpring = SpringScalar(72f)
+    private var blinkTimerSec: Float = 2.5f
+    private var blinkPulseSec: Float = -1f
+    private var currentBlink: Float = 0f
+    private var flightZScale: Float = 1f
 
     override var reEntrySide: Int = 1
         private set
@@ -113,9 +126,12 @@ class PlaneBuilderStory(
     private var wallBounceY: Float = 0f
 
     // Act 6 Takeoff & 60s+ All-Screen Flight state
+    private val flightTurbulence = BiplaneTurbulenceState()
     private var useAirborneBiplaneRenderer: Boolean = false
     private var flightX: Float = 0f
     private var flightY: Float = 0f
+    private var flightRenderX: Float = 0f
+    private var flightRenderY: Float = 0f
     private var flightDir: Int = 1
     private var flightPitchDeg: Float = 0f
     private var flightPropAngleDeg: Float = 0f
@@ -130,8 +146,16 @@ class PlaneBuilderStory(
     private var puffSpawnTimer: Float = 0f
 
     fun reset() {
+        CompanionRuntimeBus.setPlaneAirborne(false)
         scarf.reset()
         flightScarf.reset()
+        flightTurbulence.reset()
+        bodyYawSpring.snap(74f)
+        headYawSpring.snap(74f)
+        headPitchSpring.snap(0f)
+        headRollSpring.snap(0f)
+        flightBankSpring.snap(0f)
+        flightHeadYawSpring.snap(72f)
         wrenchInFlight = false
         wrenchLooseVisible = false
         carriedPart = PlanePartKind.NONE
@@ -202,7 +226,16 @@ class PlaneBuilderStory(
         useAirborneBiplaneRenderer = false
         flightCurrentLeg = -1
         flightSaluting = false
+        flightZScale = 1f
         puffSpawnTimer = 0f
+        CompanionRuntimeBus.setPlaneAirborne(false)
+        flightTurbulence.reset()
+        bodyYawSpring.snap(aceFacing * 74f)
+        headYawSpring.snap(aceFacing * 64f)
+        headPitchSpring.snap(0f)
+        headRollSpring.snap(0f)
+        flightBankSpring.snap(0f)
+        flightHeadYawSpring.snap(72f)
         for (i in 0 until MAX_STORY_PUFFS) {
             puffAge[i] = -1f
         }
@@ -236,6 +269,22 @@ class PlaneBuilderStory(
         isTinkeringAtDesk = false
         aceJumpOffsetY = 0f
 
+        // Periodic natural blinking
+        blinkTimerSec -= dt
+        if (blinkTimerSec <= 0f) {
+            blinkTimerSec = 3.1f + (totalStorySec % 2.0f)
+            blinkPulseSec = 0f
+        }
+        currentBlink = 0f
+        if (blinkPulseSec >= 0f) {
+            blinkPulseSec += dt
+            if (blinkPulseSec >= 0.14f) {
+                blinkPulseSec = -1f
+            } else {
+                currentBlink = sin((blinkPulseSec / 0.14f) * Math.PI.toFloat()).coerceIn(0f, 1f)
+            }
+        }
+
         when (currentAct) {
             StoryAct.ACT1_DESK_PLANS -> updateAct1DeskPlans(dt, metrics, d, u)
             StoryAct.ACT2_DRAG_CRATES -> updateAct2DragCrates(dt, metrics, d, u)
@@ -264,16 +313,70 @@ class PlaneBuilderStory(
         }
 
         if (!aceHiddenInCockpitOrOffscreen) {
+            val faceSign = if (aceFacing >= 0) 1f else -1f
+            val targetBodyYaw = when {
+                eurekaPopScale > 0.1f -> faceSign * 28f
+                aceSeated -> faceSign * 64f
+                isMovingHorizontally -> faceSign * (74f + sin(walkCycleRad) * 6f)
+                else -> faceSign * 70f
+            }
+            val targetHeadYaw = when {
+                eurekaPopScale > 0.1f -> faceSign * 14f
+                aceSeated -> faceSign * 56f
+                isMovingHorizontally -> faceSign * 62f
+                else -> faceSign * 60f
+            }
+            val bodyYaw = bodyYawSpring.stepAngleDeg(targetBodyYaw, dt, omega = 11f, damping = 0.90f)
+            val headYaw = headYawSpring.stepAngleDeg(targetHeadYaw, dt, omega = 13.5f, damping = 0.88f)
+            val headPitch = headPitchSpring.step(headTiltDeg, dt, omega = 12f, damping = 0.90f)
+            val headRoll = headRollSpring.step(if (eurekaPopScale > 0.1f) -faceSign * 6f else 0f, dt, omega = 12f, damping = 0.90f)
+
+            storyPose.bodyYawDeg = bodyYaw
+            storyPose.headYawDeg = headYaw
+            storyPose.headPitchDeg = headPitch
+            storyPose.headRollDeg = headRoll
+            storyPose.torsoLeanDeg = if (activeTowCrateIdx >= 0) faceSign * 10f else if (isMovingHorizontally) faceSign * 4.5f else 0f
+            storyPose.squashX = 1f
+            storyPose.squashY = 1f
+            storyPose.isSeated = aceSeated
+            storyPose.strideFraction = if (isMovingHorizontally && !aceSeated) sin(walkCycleRad) * 0.92f else 0f
+            storyPose.backFootLiftDp = if (isMovingHorizontally && !aceSeated) (-cos(walkCycleRad)).coerceAtLeast(0f) * 2.2f else 0f
+            storyPose.frontFootLiftDp = if (isMovingHorizontally && !aceSeated) (cos(walkCycleRad)).coerceAtLeast(0f) * 2.2f else 0f
+            storyPose.tailWagDeg = -26f + sin(totalStorySec * (if (expression == AceExpression.BIG_GRIN) 14f else 6.5f)) * 16f
+            storyPose.earSwingDeg = if (isMovingHorizontally) 16f + sin(walkCycleRad) * 14f else 8f
+            storyPose.blinkAmount = currentBlink
+            storyPose.expression = expression
+            storyPose.wearReadingGlasses = wearGlasses
+            storyPose.gogglesOverEyes = false
+            storyPose.warmLightStrength = if (deskLampOn && (currentAct == StoryAct.ACT1_DESK_PLANS || currentAct == StoryAct.ACT4_DESK_EUREKA)) 0.65f else 0f
+            storyPose.warmLightDirX = deskSide.toFloat()
+
+            storyPose.farArm.set(
+                angleDeg = if (isMovingHorizontally && !aceSeated && carriedPart == PlanePartKind.NONE) sin(walkCycleRad) * 22f else 12f,
+                elbowBendDeg = 16f,
+                lengthDp = 8.4f,
+                visible = true
+            )
+            storyPose.nearArm.set(
+                angleDeg = frontArmAngleDeg,
+                elbowBendDeg = 18f,
+                lengthDp = 9.2f,
+                visible = true
+            )
+
+            val sinBodyY = sin(Rig3DMath.degToRad(bodyYaw))
+            val cosBodyY = cos(Rig3DMath.degToRad(bodyYaw))
             val poseY = computeAcePoseOffsetY(u) + aceJumpOffsetY
             scarf.update(
                 dt = dt,
-                anchorX = aceX - aceFacing * (2.2f * u),
+                anchorX = aceX - sinBodyY * (2.2f * u),
                 anchorY = aceY - 21.2f * u + poseY,
-                trailingDir = -aceFacing,
+                trailingDir = if (sinBodyY >= 0f) -1 else 1,
                 density = d,
                 scale = activeScale,
                 windStrengthDpPerSec = if (isMovingHorizontally) 60f else 30f,
-                segmentLengthDp = 4.5f
+                segmentLengthDp = 4.5f,
+                trailingZ = -cosBodyY
             )
         }
 
@@ -355,15 +458,22 @@ class PlaneBuilderStory(
 
             biplaneRenderer.drawBiplaneWithPilot(
                 canvas = canvas,
-                planeX = flightX,
-                planeY = flightY,
+                planeX = flightRenderX,
+                planeY = flightRenderY,
                 flightDir = flightDir,
-                pitchDeg = flightPitchDeg,
+                pitchDeg = (flightPitchDeg + flightTurbulence.pitchOffsetDeg).coerceIn(-30f, 30f),
                 propAngleDeg = flightPropAngleDeg,
-                earFlutterDeg = sin(totalStorySec * 19f) * 9f,
+                earFlutterDeg = sin(totalStorySec * (19f + flightTurbulence.intensity * 16f)) * (9f + flightTurbulence.intensity * 16f),
                 isSaluting = flightSaluting,
                 saluteWaveDeg = -132f + sin(totalStorySec * 12f) * 22f,
-                u = u
+                u = u,
+                bankRollDeg = (flightBankSpring.value + flightTurbulence.bankOffsetDeg).coerceIn(-38f, 38f),
+                zDepthScale = flightZScale,
+                pilotHeadYawDeg = flightHeadYawSpring.value,
+                blinkAmount = currentBlink,
+                turbulenceIntensity = flightTurbulence.intensity,
+                pilotHeadRollDeg = flightTurbulence.headRollDeg,
+                gustClockSec = flightTurbulence.gustClock
             )
         }
 
@@ -1047,15 +1157,20 @@ class PlaneBuilderStory(
             aceHiddenInCockpitOrOffscreen = true
             flightX = planeBuildX
             flightY = groundPlaneY
+            flightRenderX = flightX
+            flightRenderY = flightY
             flightDir = supplySide
             flightPitchDeg = 0f
             flightPropAngleDeg = groundPropAngleDeg
             flightCurrentLeg = -1
+            flightTurbulence.reset()
+            CompanionRuntimeBus.setPlaneAirborne(true)
             snapFlightScarf(u)
         }
 
         val prevX = flightX
         val prevY = flightY
+        val prevPitch = flightPitchDeg
 
         when {
             t < 5.2f -> {
@@ -1067,7 +1182,8 @@ class PlaneBuilderStory(
                 flightDir = supplySide
                 flightPitchDeg = 0f
                 flightSaluting = false
-                emitFlightSmoke(dt, d, u, intervalSec = 0.14f)
+                flightZScale = 1f
+                flightBankSpring.step(0f, dt)
             }
             t < 11.5f -> {
                 // Phase 3: Ground takeoff roll -> nose rotation -> steep climb into the sky!
@@ -1085,12 +1201,13 @@ class PlaneBuilderStory(
                 val targetPitch = if (p < 0.18f) 0f else -15f
                 flightPitchDeg += (targetPitch - flightPitchDeg) * (dt * 6f).coerceAtMost(1f)
                 flightSaluting = false
+                flightZScale = 1f
+                flightBankSpring.step(sin(p * Math.PI.toFloat()) * 10f, dt)
 
                 // Smoothly sink workshop props out of view once airborne (> 8.2s)
                 if (t > 8.2f) {
                     workshopPropsSinkY = (((t - 8.2f) / 2.8f).coerceIn(0f, 1f)) * 52f * u
                 }
-                emitFlightSmoke(dt, d, u, intervalSec = 0.062f)
             }
             t < 72.5f -> {
                 // Phase 4 (11.5s .. 72.5s = 61 full seconds!): 6-leg all-screen barnstorming tour!
@@ -1115,41 +1232,39 @@ class PlaneBuilderStory(
                 // Each of the 6 legs tours a different vertical band & swoop profile across the whole screen!
                 flightY = when (legIdx) {
                     0 -> {
-                        // High panoramic cloud pass -> diagonal descent to mid-screen
                         val base = lerp(h * 0.20f, h * 0.48f, legP)
                         base + sin(legP * Math.PI.toFloat() * 2f) * (18f * d)
                     }
                     1 -> {
-                        // Deep mid-to-low swooping valley across lower half of screen!
                         val valley = sin(legP * Math.PI.toFloat()) * (h * 0.24f)
                         (h * 0.44f + valley).coerceIn(h * 0.18f, h * 0.76f)
                     }
                     2 -> {
-                        // Playful double S-wave weaving from lower-mid up to top sky!
                         val base = lerp(h * 0.64f, h * 0.22f, legP)
                         base + sin(legP * Math.PI.toFloat() * 3f) * (24f * d)
                     }
                     3 -> {
-                        // Low-level "buzz the icons" pass climbing sharply past mid-screen!
                         val climb = legP * legP
                         lerp(h * 0.74f, h * 0.26f, climb) - sin(legP * Math.PI.toFloat()) * (16f * d)
                     }
                     4 -> {
-                        // Grand sweeping crest across center airspace with pilot salute!
                         val crest = -sin(legP * Math.PI.toFloat()) * (h * 0.18f)
                         (h * 0.52f + crest).coerceIn(h * 0.20f, h * 0.72f)
                     }
                     else -> {
-                        // Final victory pass across upper-center sky and out off-screen!
                         lerp(h * 0.42f, h * 0.24f, legP) + sin(legP * Math.PI.toFloat() * 2f) * (12f * d)
                     }
                 }
 
                 flightSaluting = (legIdx == 1 || legIdx == 4 || legIdx == 5) && legP in 0.30f..0.70f
                 reEntrySide = if (flightDir > 0) 1 else -1
+                flightZScale = 0.96f + 0.08f * sin(legP * Math.PI.toFloat())
 
                 if (legSwitched) {
                     flightPitchDeg = 0f
+                    flightBankSpring.snap(0f)
+                    flightRenderX = flightX + flightTurbulence.offsetX
+                    flightRenderY = (flightY + flightTurbulence.offsetY).coerceIn(h * 0.10f, groundPlaneY)
                     snapFlightScarf(u)
                 } else {
                     val vx = (flightX - prevX) / dt.coerceAtLeast(0.008f)
@@ -1157,25 +1272,50 @@ class PlaneBuilderStory(
                     val rawPitch = Math.toDegrees(atan2(vy.toDouble(), abs(vx).toDouble())).toFloat()
                         .coerceIn(-18f, 18f)
                     flightPitchDeg += (rawPitch - flightPitchDeg) * (dt * 7.5f).coerceAtMost(1f)
+                    val pitchRate = (flightPitchDeg - prevPitch) / dt.coerceAtLeast(0.01f)
+                    val targetBank = (pitchRate * 1.1f + sin(totalStorySec * 1.5f) * 11f).coerceIn(-22f, 22f)
+                    flightBankSpring.step(targetBank, dt, omega = 6f, damping = 0.85f)
                 }
-
-                emitFlightSmoke(dt, d, u, intervalSec = 0.062f)
             }
             else -> {
+                CompanionRuntimeBus.setPlaneAirborne(false)
+                flightTurbulence.reset()
                 return false
             }
         }
+
+        if (t >= 5.2f) {
+            flightTurbulence.update(dt, d)
+        } else {
+            flightTurbulence.reset()
+        }
+
+        flightRenderX = flightX + flightTurbulence.offsetX
+        flightRenderY = (flightY + flightTurbulence.offsetY).coerceIn(h * 0.10f, groundPlaneY)
+
+        if (t < 5.2f) {
+            emitFlightSmoke(dt, d, u, intervalSec = 0.14f)
+        } else {
+            emitFlightSmoke(dt, d, u, intervalSec = 0.062f)
+        }
+
+        val targetHeadYaw = when {
+            flightTurbulence.intensity > 0.30f -> 36f
+            flightSaluting -> 28f
+            else -> 70f
+        }
+        flightHeadYawSpring.stepAngleDeg(targetHeadYaw, dt, omega = 9f, damping = 0.88f)
 
         updateSmokePuffs(dt, d)
 
         flightScarf.update(
             dt = dt,
-            anchorX = flightX - flightDir * (5.2f * u),
-            anchorY = flightY - (14.8f * u),
+            anchorX = flightRenderX - flightDir * (5.2f * u),
+            anchorY = flightRenderY - (14.8f * u),
             trailingDir = -flightDir,
             density = d,
             scale = activeScale,
-            windStrengthDpPerSec = if (t < 5.2f) 52f else 98f,
+            windStrengthDpPerSec = (if (t < 5.2f) 52f else 98f) + flightTurbulence.intensity * 78f,
             segmentLengthDp = 4.6f
         )
 
@@ -1186,8 +1326,8 @@ class PlaneBuilderStory(
         puffSpawnTimer += dt
         if (puffSpawnTimer >= intervalSec) {
             puffSpawnTimer = 0f
-            puffX[nextPuffIndex] = flightX - flightDir * (38f * u)
-            puffY[nextPuffIndex] = flightY + (4.5f * u)
+            puffX[nextPuffIndex] = flightRenderX - flightDir * (38f * u)
+            puffY[nextPuffIndex] = flightRenderY + (4.5f * u) + sin(flightTurbulence.gustClock * 26f) * (3.2f * u * flightTurbulence.intensity)
             puffAge[nextPuffIndex] = 0f
             puffPhase[nextPuffIndex] = Random.nextFloat() * 6.28f
             nextPuffIndex = (nextPuffIndex + 1) % MAX_STORY_PUFFS
@@ -1214,8 +1354,8 @@ class PlaneBuilderStory(
 
     private fun snapFlightScarf(u: Float) {
         flightScarf.snapToAnchor(
-            anchorX = flightX - flightDir * (5.2f * u),
-            anchorY = flightY - (14.8f * u),
+            anchorX = flightRenderX - flightDir * (5.2f * u),
+            anchorY = flightRenderY - (14.8f * u),
             trailingDir = -flightDir,
             segmentLengthPx = 4.6f * u
         )
@@ -1289,39 +1429,19 @@ class PlaneBuilderStory(
         val poseY = computeAcePoseOffsetY(u) + aceJumpOffsetY
 
         if (!aceSeated && aceJumpOffsetY > -2f * u) {
-            canvas.drawOval(
-                aceX - 12.0f * u,
-                aceY - 2.5f * u,
-                aceX + 12.0f * u,
-                aceY + 2.4f * u,
-                rig.contactShadowPaint
+            rig.materials.drawSoftShadow(
+                canvas = canvas,
+                cx = aceX,
+                cy = aceY + 0.4f * u,
+                rx = 13.0f * u,
+                ry = 3.0f * u,
+                alphaScale = 1.0f
             )
         }
 
-        val stride = if (isMovingHorizontally && !aceSeated) sin(walkCycleRad) * 5.0f * u else 0f
-        val backLift = if (isMovingHorizontally && !aceSeated) (-cos(walkCycleRad)).coerceAtLeast(0f) * -2.2f * u else 0f
-        val frontLift = if (isMovingHorizontally && !aceSeated) (cos(walkCycleRad)).coerceAtLeast(0f) * -2.2f * u else 0f
-        val tailAngle = -26f + sin(totalStorySec * (if (expression == AceExpression.BIG_GRIN) 14f else 6.5f)) * 16f
-
         canvas.save()
         canvas.translate(aceX, aceY + poseY)
-        canvas.scale(aceFacing.toFloat(), 1f)
-        if (isMovingHorizontally && !aceSeated && carriedPart == PlanePartKind.NONE) {
-            canvas.save()
-            canvas.translate(0.5f * u, -18.8f * u)
-            canvas.rotate(sin(walkCycleRad) * 22f)
-            rig.drawCartoonArm(canvas, lengthPx = 8.4f * u, u = u, shaded = true)
-            canvas.restore()
-        }
-        rig.drawTorsoAndLegs(
-            canvas = canvas,
-            u = u,
-            isSeated = aceSeated,
-            stridePx = stride,
-            backFootLiftY = backLift,
-            frontFootLiftY = frontLift,
-            tailAngleDeg = tailAngle
-        )
+        rig.drawBackAndTorso3D(canvas, storyPose, u)
         canvas.restore()
 
         scarf.draw(canvas, density = d, scale = scale, baseHalfWidthDp = 2.8f)
@@ -1339,39 +1459,17 @@ class PlaneBuilderStory(
 
         canvas.save()
         canvas.translate(aceX, aceY + poseY)
-        canvas.scale(aceFacing.toFloat(), 1f)
-
-        rig.drawScarfCollar(canvas, neckCenterY = -21.4f * u, u = u)
-
-        canvas.save()
-        canvas.translate(2.4f * u, -18.8f * u)
-        canvas.rotate(frontArmAngleDeg)
-        rig.drawCartoonArm(canvas, lengthPx = 9.2f * u, u = u)
+        rig.drawCollarHeadAndFrontArm3D(canvas, storyPose, u)
         if (aceHoldingWrench) {
+            rig.computeNearPawPosition(storyPose, u, pawOffsetOut)
             props.drawWrench(
                 canvas = canvas,
-                cx = 0f,
-                cy = 9.5f * u,
-                rotationDeg = 75f,
+                cx = pawOffsetOut[0],
+                cy = pawOffsetOut[1],
+                rotationDeg = aceFacing * (frontArmAngleDeg + 75f),
                 u = u
             )
         }
-        canvas.restore()
-
-        canvas.save()
-        canvas.translate(-0.4f * u, -23.4f * u)
-        canvas.rotate(headTiltDeg)
-        rig.drawIllustratedHead(
-            canvas = canvas,
-            u = u,
-            threeQuarterFront = false,
-            expression = expression,
-            earSwingDeg = if (isMovingHorizontally) 16f + sin(walkCycleRad) * 14f else 8f,
-            wearReadingGlasses = wearGlasses,
-            gogglesOverEyes = false
-        )
-        canvas.restore()
-
         canvas.restore()
 
         if (showFrustrationCloud) {

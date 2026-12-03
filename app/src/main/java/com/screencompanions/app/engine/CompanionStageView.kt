@@ -26,8 +26,10 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     private val choreographer = Choreographer.getInstance()
     private val world = PhysicsWorld()
     private val activeActors = LinkedHashMap<String, CharacterActor>()
+    private val motionMonitor = DeviceMotionMonitor(context)
 
     private var currentVisibility: VisibilityState = VisibilityState.PAUSED_LOCKED
+    private var planeAirborne: Boolean = false
     private var isLoopRunning: Boolean = false
     private var lastFrameTimeNanos: Long = 0L
     private var lastFrameUptimeMs: Long = 0L
@@ -103,6 +105,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             visibility = GONE
             invalidate()
         }
+        syncMotionSensor()
     }
 
     override fun doFrame(frameTimeNanos: Long) {
@@ -136,6 +139,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         if (!currentVisibility.shouldRender && activeActors.values.all { it.isOffScreenExited() }) {
             stopWatchdog()
             stopFrameLoop()
+            motionMonitor.stop()
             for (actor in activeActors.values) {
                 actor.onHiddenReset()
             }
@@ -160,15 +164,21 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     override fun onDetachedFromWindow() {
         stopWatchdog()
         stopFrameLoop()
+        motionMonitor.stop()
         super.onDetachedFromWindow()
     }
 
     fun destroy() {
         stopWatchdog()
         stopFrameLoop()
+        motionMonitor.stop()
         mainHandler.removeCallbacksAndMessages(null)
         stageScope.cancel()
         activeActors.clear()
+    }
+
+    private fun syncMotionSensor() {
+        motionMonitor.setActive(currentVisibility.shouldRender && planeAirborne && activeActors.isNotEmpty())
     }
 
     private fun observeRuntimeStreams() {
@@ -201,6 +211,13 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         stageScope.launch {
             CompanionRuntimeBus.animationIntervalSeconds.collectLatest { secs ->
                 animationIntervalSeconds = secs
+            }
+        }
+
+        stageScope.launch {
+            CompanionRuntimeBus.isPlaneAirborne.collectLatest { airborne ->
+                planeAirborne = airborne
+                syncMotionSensor()
             }
         }
 
@@ -250,7 +267,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     private fun syncEnabledCast(enabledIds: Set<String>) {
         val toRemove = activeActors.keys.filter { it !in enabledIds }
         for (id in toRemove) {
-            activeActors.remove(id)
+            activeActors.remove(id)?.onHiddenReset()
         }
 
         for (id in enabledIds) {
@@ -269,6 +286,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         if (activeActors.isEmpty()) {
             stopWatchdog()
             stopFrameLoop()
+            motionMonitor.stop()
         } else if (currentVisibility.shouldRender) {
             visibility = VISIBLE
             forceRestartFrameLoop()

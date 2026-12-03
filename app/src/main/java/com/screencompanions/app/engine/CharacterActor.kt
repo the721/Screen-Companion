@@ -76,7 +76,8 @@ class CharacterActor(
             state == CompanionState.GROUND_ACTIVITY ||
             state == CompanionState.SPECIAL_EVENT ||
             state == CompanionState.CONVERTIBLE_EVENT ||
-            state == CompanionState.PLANE_STORY_EVENT
+            state == CompanionState.PLANE_STORY_EVENT ||
+            state == CompanionState.CAMPFIRE_STORY_EVENT
     }
 
     fun onHiddenReset() {
@@ -202,6 +203,7 @@ class CharacterActor(
             state != CompanionState.SPECIAL_EVENT &&
             state != CompanionState.CONVERTIBLE_EVENT &&
             state != CompanionState.PLANE_STORY_EVENT &&
+            state != CompanionState.CAMPFIRE_STORY_EVENT &&
             isOutOfBounds(world)
         ) {
             resetForWakeEntrance(world, scale)
@@ -255,7 +257,8 @@ class CharacterActor(
             CompanionState.GROUND_ACTIVITY -> updateGroundActivity(dt, world, scale, activityEnergy)
             CompanionState.SPECIAL_EVENT,
             CompanionState.CONVERTIBLE_EVENT,
-            CompanionState.PLANE_STORY_EVENT -> updateSpecialControllerEvent(dt, world, scale)
+            CompanionState.PLANE_STORY_EVENT,
+            CompanionState.CAMPFIRE_STORY_EVENT -> updateSpecialControllerEvent(dt, world, scale)
             CompanionState.EXITING -> updateExiting(dt, world, scale)
         }
 
@@ -277,6 +280,10 @@ class CharacterActor(
                 }
                 CompanionState.PLANE_STORY_EVENT -> {
                     controller.planeStoryEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                CompanionState.CAMPFIRE_STORY_EVENT -> {
+                    controller.campfireStoryEvent?.draw(canvas, world.metrics, scale)
                     return
                 }
                 else -> Unit
@@ -351,21 +358,28 @@ class CharacterActor(
                     } else {
                         MajorSceneType.CAMPFIRE
                     }
-                    lastCompletedScene = alt
+                    launchMajorScene(alt, world, scale)
+                }
+            }
+            MajorSceneType.CAMPFIRE -> {
+                val campCtrl = controller.campfireStoryEvent
+                if (campCtrl != null) {
+                    beginSpecialControllerSequence(
+                        targetState = CompanionState.CAMPFIRE_STORY_EVENT,
+                        ctrl = campCtrl,
+                        runOffFirst = false,
+                        world = world,
+                        scale = scale
+                    )
+                } else {
                     startGroundActivity(
-                        if (alt == MajorSceneType.CAMPFIRE) GroundActivityType.CAMPFIRE else GroundActivityType.READING_LAMP,
-                        durationSec = 70f,
+                        activity = GroundActivityType.CAMPFIRE,
+                        durationSec = 72f,
                         world = world,
                         scale = scale
                     )
                 }
             }
-            MajorSceneType.CAMPFIRE -> startGroundActivity(
-                activity = GroundActivityType.CAMPFIRE,
-                durationSec = 72f,
-                world = world,
-                scale = scale
-            )
             MajorSceneType.READING_LAMP -> startGroundActivity(
                 activity = GroundActivityType.READING_LAMP,
                 durationSec = 70f,
@@ -475,6 +489,7 @@ class CharacterActor(
             CompanionState.SPECIAL_EVENT -> controller.specialEvent
             CompanionState.CONVERTIBLE_EVENT -> controller.convertibleEvent
             CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
+            CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
             else -> null
         }
         if (activeCtrl == null) {
@@ -946,7 +961,8 @@ class CharacterActor(
                 state == CompanionState.EXITING -> CompanionState.WALK
             (state == CompanionState.SPECIAL_EVENT ||
                 state == CompanionState.CONVERTIBLE_EVENT ||
-                state == CompanionState.PLANE_STORY_EVENT) &&
+                state == CompanionState.PLANE_STORY_EVENT ||
+                state == CompanionState.CAMPFIRE_STORY_EVENT) &&
                 (specialPhase == SpecialRunPhase.RUN_OFF_EDGE || specialPhase == SpecialRunPhase.STROLL_BACK_IN) ->
                 CompanionState.WALK
             state == CompanionState.PERCH_SHORTCUT -> {
