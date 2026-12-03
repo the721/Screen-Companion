@@ -598,7 +598,7 @@ class AviatorActivities {
                     }
                     val endX = snapshot.x + snapshot.facing * (12f * u)
                     ballX = rimCenterX + (endX - rimCenterX) * p
-                    val dropBounce = abs(sin(p * Math.PI * 1.5f))
+                    val dropBounce = abs(sin(p * Math.PI.toFloat() * 1.5f))
                     ballY = if (p < 0.45f) {
                         val dp = p / 0.45f
                         (rimY + 4f * u) + (snapshot.y - 4.8f * u - (rimY + 4f * u)) * (dp * dp)
