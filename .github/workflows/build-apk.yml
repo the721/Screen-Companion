@@ -1,9 +1,6 @@
 name: Build Screen Companions APK
 
-on:
-  push:
-    branches: [ "main", "master" ]
-  workflow_dispatch:
+on: [push, workflow_dispatch]
 
 permissions:
   contents: read
@@ -23,6 +20,38 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Prepare Permanent Signing Keystore
+        id: keystore
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          STORE_PASS="${SIGNING_STORE_PASSWORD:-companionsKey2026}"
+          KEY_ALIAS="${SIGNING_KEY_ALIAS:-companions}"
+          KEY_PASS="${SIGNING_KEY_PASSWORD:-$STORE_PASS}"
+
+          if [ -n "$SIGNING_KEY_BASE64" ]; then
+            echo "Restoring permanent keystore from GitHub Secret..."
+            echo "$SIGNING_KEY_BASE64" | tr -d '[:space:]' | base64 -d > app/signing-key.jks
+            echo "generated_new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "SIGNING_KEY_BASE64 not set yet — generating a new permanent keystore..."
+            keytool -genkeypair -v \
+              -keystore app/signing-key.jks \
+              -storetype PKCS12 \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=ScreenCompanions, OU=Personal, O=Local, L=Local, S=CA, C=US"
+            base64 -w 0 app/signing-key.jks > SIGNING_KEY_BASE64.txt
+            echo "generated_new=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Provision Gradle 8.13
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -31,7 +60,20 @@ jobs:
           validate-wrappers: false
 
       - name: Build Debug & Release APKs
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: Upload One-Time Keystore Secret File
+        if: steps.keystore.outputs.generated_new == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: SIGNING_KEY_BASE64.txt
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Direct Debug APK
         uses: actions/upload-artifact@v7
