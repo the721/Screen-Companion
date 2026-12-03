@@ -137,6 +137,7 @@ class PlaneBuilderStory(
     private var flightPropAngleDeg: Float = 0f
     private var flightCurrentLeg: Int = -1
     private var flightSaluting: Boolean = false
+    private var flightGearExtended: Float = 1f
 
     private val puffX = FloatArray(MAX_STORY_PUFFS)
     private val puffY = FloatArray(MAX_STORY_PUFFS)
@@ -454,8 +455,6 @@ class PlaneBuilderStory(
                 }
             }
 
-            flightScarf.draw(canvas, density = d, scale = scale, baseHalfWidthDp = 2.7f)
-
             biplaneRenderer.drawBiplaneWithPilot(
                 canvas = canvas,
                 planeX = flightRenderX,
@@ -473,7 +472,8 @@ class PlaneBuilderStory(
                 blinkAmount = currentBlink,
                 turbulenceIntensity = flightTurbulence.intensity,
                 pilotHeadRollDeg = flightTurbulence.headRollDeg,
-                gustClockSec = flightTurbulence.gustClock
+                gustClockSec = flightTurbulence.gustClock,
+                gearExtended = flightGearExtended
             )
         }
 
@@ -1163,6 +1163,7 @@ class PlaneBuilderStory(
             flightPitchDeg = 0f
             flightPropAngleDeg = groundPropAngleDeg
             flightCurrentLeg = -1
+            flightGearExtended = 1f
             flightTurbulence.reset()
             CompanionRuntimeBus.setPlaneAirborne(true)
             snapFlightScarf(u)
@@ -1183,12 +1184,14 @@ class PlaneBuilderStory(
                 flightPitchDeg = 0f
                 flightSaluting = false
                 flightZScale = 1f
+                flightGearExtended = 1f
                 flightBankSpring.step(0f, dt)
             }
             t < 11.5f -> {
-                // Phase 3: Ground takeoff roll -> nose rotation -> steep climb into the sky!
+                // Phase 3: Ground takeoff roll -> nose rotation -> gear retracts smoothly after liftoff!
                 flightPropAngleDeg = (flightPropAngleDeg + dt * 1160f) % 360f
                 flightDir = supplySide
+                flightGearExtended = if (t < 7.2f) 1f else (1f - (t - 7.2f) / 2.2f).coerceIn(0f, 1f)
                 val p = ((t - 5.2f) / 6.3f).coerceIn(0f, 1f)
                 val endX = if (flightDir > 0) w + 96f * u else -96f * u
                 val accelP = p * p * (2.2f - 1.2f * p)
@@ -1210,8 +1213,9 @@ class PlaneBuilderStory(
                 }
             }
             t < 72.5f -> {
-                // Phase 4 (11.5s .. 72.5s = 61 full seconds!): 6-leg all-screen barnstorming tour!
+                // Phase 4 (11.5s .. 72.5s = 61 full seconds!): 6-leg all-screen flight tour!
                 workshopPropsSinkY = 52f * u
+                flightGearExtended = 0f
                 flightPropAngleDeg = (flightPropAngleDeg + dt * 1140f) % 360f
 
                 val airSec = t - 11.5f // 0 .. 61.0s

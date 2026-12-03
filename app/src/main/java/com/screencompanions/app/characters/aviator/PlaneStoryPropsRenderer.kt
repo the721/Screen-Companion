@@ -36,6 +36,12 @@ class PlaneStoryPropsRenderer(
     private val hosePath = Path()
     private val cloudPath = Path()
     private val bulbPath = Path()
+    private val cardinalAftPath = Path()
+    private val cardinalWindshieldPath = Path()
+    private val cardinalRearWindowPath = Path()
+    private val cardinalPinstripePath = Path()
+    private val cardinalSpinnerPath = Path()
+    private val cardinalWingTipPath = Path()
 
     private val inkOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -97,6 +103,60 @@ class PlaneStoryPropsRenderer(
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
         color = Color.parseColor("#5C3A21")
+    }
+    private val cardinalRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#C91229")
+    }
+    private val cardinalWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F5F7FA")
+    }
+    private val cardinalWhiteShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#CFD8E4")
+    }
+    private val cardinalMaroonStripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#7E0B1B")
+    }
+    private val cardinalGearStrutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#E8EDF4")
+    }
+    private val cardinalCabinGlassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(115, 188, 228, 248)
+    }
+    private val cardinalCabinInteriorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#382C30")
+    }
+    private val cardinalBurgundySeatPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#7D1B28")
+    }
+    private val cardinalTailNumberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+        isFakeBoldText = true
+        textSkewX = -0.20f
+        textAlign = Paint.Align.CENTER
+    }
+    private val cardinalBlackBladePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#1D2128")
+    }
+    private val cardinalPropTipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F4F6FA")
+    }
+    private val cardinalWingUnderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#BAC3CF")
     }
     private val cockpitLeatherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -321,7 +381,7 @@ class PlaneStoryPropsRenderer(
 
         mat.drawSoftShadow(canvas, boxCenterX, floorY + 0.4f * u, halfW + 2.8f * u, 2.7f * u, 0.92f)
 
-        // Peeking parts
+        // Peeking Cardinal RG parts inside crates
         when (boxIndex) {
             0 -> {
                 if (buildStage < 1) {
@@ -332,29 +392,30 @@ class PlaneStoryPropsRenderer(
                 if (buildStage < 2) {
                     tailPath.reset()
                     tailPath.moveTo(boxCenterX + 1f * u, topY + 1f * u)
-                    tailPath.lineTo(boxCenterX + 8.5f * u, topY - 8.5f * u)
+                    tailPath.lineTo(boxCenterX + 7.5f * u, topY - 9.5f * u)
+                    tailPath.lineTo(boxCenterX + 11.2f * u, topY - 9.5f * u)
                     tailPath.lineTo(boxCenterX + 10.5f * u, topY + 1f * u)
                     tailPath.close()
-                    mat.configureLinear(mat.scarletCylinderPaint, boxCenterX, topY - 8.5f * u, boxCenterX, topY + 1f * u)
-                    canvas.drawPath(tailPath, mat.scarletCylinderPaint)
+                    canvas.drawPath(tailPath, cardinalWhitePaint)
+                    canvas.drawRect(boxCenterX + 7.4f * u, topY - 9.6f * u, boxCenterX + 11.3f * u, topY - 7.8f * u, cardinalRedPaint)
                     canvas.drawPath(tailPath, inkOuterPaint)
                 }
             }
             1 -> {
                 if (buildStage < 3) {
-                    mat.configureSphere(mat.velvetBlackPaint, boxCenterX - 4.5f * u, topY - 3.5f * u, 5.0f * u, 5.0f * u)
-                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 5.0f * u, mat.velvetBlackPaint)
-                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 5.0f * u, inkOuterPaint)
-                    mat.configureSphere(mat.scarletSpherePaint, boxCenterX - 4.5f * u, topY - 3.5f * u, 2.0f * u, 2.0f * u)
-                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 2.0f * u, mat.scarletSpherePaint)
+                    mat.configureSphere(mat.velvetBlackPaint, boxCenterX - 4.5f * u, topY - 3.5f * u, 4.6f * u, 4.6f * u)
+                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 4.6f * u, mat.velvetBlackPaint)
+                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 4.6f * u, inkOuterPaint)
+                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 2.2f * u, mat.chromePaint)
+                    canvas.drawCircle(boxCenterX - 4.5f * u, topY - 3.5f * u, 1.0f * u, cardinalRedPaint)
                 }
                 if (buildStage < 4) {
                     canvas.save()
                     canvas.translate(boxCenterX + 4.5f * u, topY - 2f * u)
                     canvas.rotate(22f)
-                    mat.configureLinear(mat.scarletCylinderPaint, 0f, -8.5f * u, 0f, 4f * u)
-                    canvas.drawRoundRect(-3.2f * u, -8.5f * u, 3.2f * u, 4f * u, 1.8f * u, 1.8f * u, mat.scarletCylinderPaint)
-                    canvas.drawRoundRect(-3.2f * u, -8.5f * u, 3.2f * u, 4f * u, 1.8f * u, 1.8f * u, inkOuterPaint)
+                    canvas.drawRoundRect(-3.2f * u, -8.5f * u, 3.2f * u, 4f * u, 1.6f * u, 1.6f * u, cardinalRedPaint)
+                    canvas.drawRect(-3.2f * u, -4f * u, 3.2f * u, 2f * u, cardinalCabinGlassPaint)
+                    canvas.drawRoundRect(-3.2f * u, -8.5f * u, 3.2f * u, 4f * u, 1.6f * u, 1.6f * u, inkOuterPaint)
                     canvas.restore()
                 }
             }
@@ -363,17 +424,18 @@ class PlaneStoryPropsRenderer(
                     canvas.save()
                     canvas.translate(boxCenterX - 5f * u, topY - 2f * u)
                     canvas.rotate(-18f)
-                    mat.configureLinear(mat.scarletCylinderPaint, 0f, -9.5f * u, 0f, 4f * u)
-                    canvas.drawRoundRect(-3.5f * u, -9.5f * u, 3.5f * u, 4f * u, 2.0f * u, 2.0f * u, mat.scarletCylinderPaint)
-                    canvas.drawRoundRect(-3.5f * u, -9.5f * u, 3.5f * u, 4f * u, 2.0f * u, 2.0f * u, inkOuterPaint)
+                    canvas.drawRoundRect(-3.5f * u, -9.8f * u, 3.5f * u, 4f * u, 2.0f * u, 2.0f * u, cardinalRedPaint)
+                    canvas.drawRoundRect(-3.2f * u, -9.8f * u, 3.2f * u, -7.2f * u, 1.4f * u, 1.4f * u, cardinalWhitePaint)
+                    canvas.drawRoundRect(-3.5f * u, -9.8f * u, 3.5f * u, 4f * u, 2.0f * u, 2.0f * u, inkOuterPaint)
                     canvas.restore()
                 }
                 if (buildStage < 7) {
                     canvas.save()
                     canvas.translate(boxCenterX + 5.5f * u, topY - 3.5f * u)
                     canvas.rotate(28f)
-                    canvas.drawOval(-1.8f * u, -7.5f * u, 1.8f * u, 5.5f * u, deskOakDarkPaint)
-                    canvas.drawOval(-1.8f * u, -7.5f * u, 1.8f * u, 5.5f * u, inkOuterPaint)
+                    canvas.drawOval(-1.6f * u, -7.8f * u, 1.6f * u, 5.5f * u, cardinalBlackBladePaint)
+                    canvas.drawOval(-1.6f * u, -7.8f * u, 1.6f * u, -5.8f * u, cardinalPropTipPaint)
+                    canvas.drawOval(-1.6f * u, -7.8f * u, 1.6f * u, 5.5f * u, inkOuterPaint)
                     canvas.restore()
                 }
             }
@@ -418,48 +480,50 @@ class PlaneStoryPropsRenderer(
 
         when (part) {
             PlanePartKind.FUSELAGE_FRAME -> {
-                mat.configureLinear(mat.scarletCylinderPaint, 0f, -4.5f * u, 0f, 4.5f * u)
-                canvas.drawRoundRect(-13f * u, -4.5f * u, 13f * u, 4.5f * u, 3.2f * u, 3.2f * u, mat.scarletCylinderPaint)
+                canvas.drawRoundRect(-13f * u, -4.5f * u, 13f * u, 4.5f * u, 3.2f * u, 3.2f * u, cardinalWhitePaint)
+                canvas.drawRoundRect(-13f * u, -4.5f * u, 13f * u, 0.2f * u, 2.5f * u, 2.5f * u, cardinalRedPaint)
                 canvas.drawRoundRect(-13f * u, -4.5f * u, 13f * u, 4.5f * u, 3.2f * u, 3.2f * u, inkOuterPaint)
             }
             PlanePartKind.TAIL_ASSEMBLY -> {
                 tailPath.reset()
                 tailPath.moveTo(-6f * u, 5f * u)
-                tailPath.lineTo(-2f * u, -8f * u)
-                tailPath.lineTo(6f * u, -6f * u)
+                tailPath.lineTo(-9f * u, -8f * u)
+                tailPath.lineTo(1f * u, -8f * u)
                 tailPath.lineTo(7f * u, 5f * u)
                 tailPath.close()
-                mat.configureLinear(mat.scarletCylinderPaint, 0f, -8f * u, 0f, 5f * u)
-                canvas.drawPath(tailPath, mat.scarletCylinderPaint)
+                canvas.drawPath(tailPath, cardinalWhitePaint)
+                canvas.drawRect(-9f * u, -8f * u, 2f * u, -5.8f * u, cardinalRedPaint)
                 canvas.drawPath(tailPath, inkOuterPaint)
             }
             PlanePartKind.LANDING_GEAR -> {
-                canvas.drawLine(-4f * u, -6f * u, 0f, 3f * u, strutWoodPaint)
-                canvas.drawLine(4f * u, -6f * u, 0f, 3f * u, strutWoodPaint)
-                mat.configureSphere(mat.velvetBlackPaint, 0f, 4f * u, 5.0f * u, 5.0f * u)
-                canvas.drawCircle(0f, 4f * u, 5.0f * u, mat.velvetBlackPaint)
-                canvas.drawCircle(0f, 4f * u, 5.0f * u, inkOuterPaint)
-                mat.configureSphere(mat.scarletSpherePaint, 0f, 4f * u, 2.0f * u, 2.0f * u)
-                canvas.drawCircle(0f, 4f * u, 2.0f * u, mat.scarletSpherePaint)
+                cardinalGearStrutPaint.strokeWidth = (2.0f * u).coerceAtLeast(1.4f)
+                canvas.drawLine(-4f * u, -6f * u, 0f, 3f * u, cardinalGearStrutPaint)
+                canvas.drawLine(-4f * u, -6f * u, 0f, 3f * u, inkDetailPaint)
+                mat.configureSphere(mat.velvetBlackPaint, 0f, 4f * u, 4.5f * u, 4.5f * u)
+                canvas.drawCircle(0f, 4f * u, 4.5f * u, mat.velvetBlackPaint)
+                canvas.drawCircle(0f, 4f * u, 4.5f * u, inkOuterPaint)
+                canvas.drawCircle(0f, 4f * u, 2.1f * u, mat.chromePaint)
+                canvas.drawCircle(0f, 4f * u, 1.0f * u, cardinalRedPaint)
             }
             PlanePartKind.LOWER_WING,
             PlanePartKind.UPPER_WING -> {
                 val halfLen = if (part == PlanePartKind.UPPER_WING) 15.5f * u else 12.5f * u
-                mat.configureLinear(mat.scarletCylinderPaint, 0f, -3.0f * u, 0f, 3.0f * u)
-                canvas.drawRoundRect(-halfLen, -3.0f * u, halfLen, 3.0f * u, 2.2f * u, 2.2f * u, mat.scarletCylinderPaint)
+                canvas.drawRoundRect(-halfLen, -3.0f * u, halfLen, 3.0f * u, 2.2f * u, 2.2f * u, cardinalRedPaint)
+                canvas.drawRoundRect(-halfLen, -2.5f * u, -halfLen + 3.2f * u, 2.5f * u, 1.4f * u, 1.4f * u, cardinalWhitePaint)
                 canvas.drawRoundRect(-halfLen, -3.0f * u, halfLen, 3.0f * u, 2.2f * u, 2.2f * u, inkOuterPaint)
             }
             PlanePartKind.ENGINE_COWL -> {
-                mat.configureLinear(mat.scarletCylinderPaint, 0f, -7.2f * u, 0f, 7.2f * u)
-                canvas.drawRoundRect(-5.0f * u, -7.2f * u, 5.0f * u, 7.2f * u, 3.2f * u, 3.2f * u, mat.scarletCylinderPaint)
+                canvas.drawRoundRect(-5.0f * u, -7.2f * u, 5.0f * u, 7.2f * u, 3.2f * u, 3.2f * u, cardinalWhitePaint)
+                canvas.drawRoundRect(-5.0f * u, -7.2f * u, 5.0f * u, 0.2f * u, 3.0f * u, 3.0f * u, cardinalRedPaint)
                 canvas.drawRoundRect(-5.0f * u, -7.2f * u, 5.0f * u, 7.2f * u, 3.2f * u, 3.2f * u, inkOuterPaint)
             }
             PlanePartKind.PROPELLER -> {
-                canvas.drawOval(-2.2f * u, -12.5f * u, 2.2f * u, 12.5f * u, deskOakDarkPaint)
-                canvas.drawOval(-2.2f * u, -12.5f * u, 2.2f * u, 12.5f * u, inkOuterPaint)
-                mat.configureLinear(mat.chromePaint, 0f, -2.5f * u, 0f, 2.5f * u)
-                canvas.drawCircle(0f, 0f, 2.5f * u, mat.chromePaint)
-                canvas.drawCircle(0f, 0f, 2.5f * u, inkDetailPaint)
+                canvas.drawOval(-2.0f * u, -12.5f * u, 2.0f * u, 12.5f * u, cardinalBlackBladePaint)
+                canvas.drawOval(-1.8f * u, -12.4f * u, 1.8f * u, -10.2f * u, cardinalPropTipPaint)
+                canvas.drawOval(-1.8f * u, 10.2f * u, 1.8f * u, 12.4f * u, cardinalPropTipPaint)
+                canvas.drawOval(-2.0f * u, -12.5f * u, 2.0f * u, 12.5f * u, inkOuterPaint)
+                canvas.drawCircle(0f, 0f, 2.6f * u, cardinalRedPaint)
+                canvas.drawCircle(0f, 0f, 2.6f * u, inkDetailPaint)
             }
             PlanePartKind.NONE -> Unit
         }
@@ -482,6 +546,12 @@ class PlaneStoryPropsRenderer(
     ) {
         if (buildStage <= 0) return
         syncStrokes(u)
+        val prevOuterW = inkOuterPaint.strokeWidth
+        inkOuterPaint.strokeWidth = (prevOuterW * 0.65f).coerceAtLeast(0.8f)
+        cardinalMaroonStripePaint.strokeWidth = (0.95f * u).coerceAtLeast(0.75f)
+        cardinalGearStrutPaint.strokeWidth = (1.85f * u).coerceAtLeast(1.35f)
+        cardinalTailNumberPaint.textSize = 4.6f * u
+
         val mat = rig.materials
         val planeBodyCenterY = floorY - 26.0f * u
 
@@ -494,8 +564,10 @@ class PlaneStoryPropsRenderer(
             canvas.rotate(pitchDeg)
         }
 
+        // Stages < 3 rest fuselage on two oak sawhorses; Stages >= 3 stand on retractable tricycle gear
         if (buildStage < 3) {
-            for (shX in listOf(-20f * u, 11f * u)) {
+            for (horseIdx in 0..1) {
+                val shX = if (horseIdx == 0) -20f * u else 11f * u
                 canvas.drawLine(shX, 7.5f * u, shX - 4.8f * u, 26.0f * u, strutWoodPaint)
                 canvas.drawLine(shX, 7.5f * u, shX + 4.8f * u, 26.0f * u, strutWoodPaint)
                 mat.configureLinear(mat.oakWoodPaint, shX, 5.8f * u, shX, 8.5f * u)
@@ -503,79 +575,136 @@ class PlaneStoryPropsRenderer(
                 canvas.drawRoundRect(shX - 5.5f * u, 5.8f * u, shX + 5.5f * u, 8.5f * u, 1.2f * u, 1.2f * u, inkDetailPaint)
             }
         } else {
-            canvas.drawLine(-36f * u, 3.2f * u, -41.5f * u, 11.5f * u, strutWoodPaint)
-            canvas.drawLine(6f * u, 6.5f * u, 12.5f * u, 19.5f * u, strutWoodPaint)
-            mat.configureSphere(mat.velvetBlackPaint, 12.8f * u, 20.8f * u, 4.8f * u, 4.8f * u)
-            canvas.drawCircle(12.8f * u, 20.8f * u, 4.8f * u, mat.velvetBlackPaint)
-            canvas.drawCircle(12.8f * u, 20.8f * u, 4.8f * u, inkOuterPaint)
+            // Far main wheel + front nosewheel (tricycle landing gear)
+            canvas.drawLine(4.5f * u, 7.0f * u, 2.2f * u, 19.5f * u, cardinalGearStrutPaint)
+            mat.configureSphere(mat.velvetBlackPaint, 2.2f * u, 19.8f * u, 3.6f * u, 3.6f * u)
+            canvas.drawCircle(2.2f * u, 19.8f * u, 3.6f * u, mat.velvetBlackPaint)
+            canvas.drawCircle(2.2f * u, 19.8f * u, 1.4f * u, cardinalRedPaint)
+
+            canvas.drawRoundRect(22.2f * u, 6.2f * u, 25.5f * u, 13.0f * u, 0.8f * u, 0.8f * u, cardinalWhitePaint)
+            canvas.drawLine(23.8f * u, 5.8f * u, 25.0f * u, 20.4f * u, cardinalGearStrutPaint)
+            canvas.drawLine(23.8f * u, 5.8f * u, 25.0f * u, 20.4f * u, inkDetailPaint)
+            mat.configureSphere(mat.velvetBlackPaint, 25.0f * u, 20.6f * u, 3.2f * u, 3.2f * u)
+            canvas.drawCircle(25.0f * u, 20.6f * u, 3.2f * u, mat.velvetBlackPaint)
+            canvas.drawCircle(25.0f * u, 20.6f * u, 3.2f * u, inkOuterPaint)
+            canvas.drawCircle(25.0f * u, 20.6f * u, 1.5f * u, mat.chromePaint)
         }
 
+        // Stage 2+: Tall White Swept Vertical Fin (red top cap + twin maroon stripes) & Low Stabilator
         if (buildStage >= 2) {
+            canvas.drawRoundRect(-41.5f * u, -0.4f * u, -30.0f * u, 1.8f * u, 0.9f * u, 0.9f * u, cardinalWhiteShadePaint)
             tailPath.reset()
-            tailPath.moveTo(-34f * u, -2.2f * u)
-            tailPath.cubicTo(-39f * u, -9f * u, -44.5f * u, -15.8f * u, -41.5f * u, -16.8f * u)
-            tailPath.cubicTo(-36.5f * u, -18.2f * u, -30.5f * u, -12.5f * u, -26.5f * u, -2.5f * u)
+            tailPath.moveTo(-32.2f * u, -2.0f * u)
+            tailPath.lineTo(-42.5f * u, -21.2f * u)
+            tailPath.lineTo(-34.2f * u, -21.6f * u)
+            tailPath.cubicTo(-30.5f * u, -15.5f * u, -26.2f * u, -8.0f * u, -23.0f * u, -3.2f * u)
             tailPath.close()
-            mat.configureLinear(mat.scarletCylinderPaint, -35f * u, -18f * u, -35f * u, -2f * u)
-            canvas.drawPath(tailPath, mat.scarletCylinderPaint)
-            canvas.drawLine(-36.8f * u, -15.6f * u, -35.8f * u, -1.8f * u, inkDetailPaint)
+            canvas.drawPath(tailPath, cardinalWhitePaint)
+            canvas.save()
+            canvas.clipPath(tailPath)
+            canvas.drawRect(-45f * u, -22.2f * u, -32f * u, -18.8f * u, cardinalRedPaint)
+            canvas.drawLine(-43f * u, -7.2f * u, -22f * u, -4.4f * u, cardinalMaroonStripePaint)
+            canvas.drawLine(-43f * u, -4.8f * u, -21f * u, -2.2f * u, cardinalMaroonStripePaint)
+            canvas.drawLine(-38.6f * u, -20.5f * u, -31.8f * u, -2.4f * u, inkDetailPaint)
+            canvas.restore()
             canvas.drawPath(tailPath, inkOuterPaint)
         }
 
-        val noseEndX = if (buildStage >= 6) 31.0f * u else 21.8f * u
+        // Stage 1+: Tapered 1973 Cardinal RG Fuselage (two-tone white + cherry-red + cheatline stripes)
+        val noseEndX = if (buildStage >= 6) 32.8f * u else 20.5f * u
         fuselagePath.reset()
-        fuselagePath.moveTo(-40.2f * u, -2.0f * u)
-        fuselagePath.cubicTo(-22f * u, -5.8f * u, 3f * u, -9.5f * u, noseEndX, -9.2f * u)
-        fuselagePath.lineTo(noseEndX, 9.2f * u)
-        fuselagePath.cubicTo(2f * u, 9.5f * u, -22f * u, 6.2f * u, -39.5f * u, 3.4f * u)
+        fuselagePath.moveTo(-40.8f * u, -2.0f * u)
+        fuselagePath.lineTo(-22.5f * u, -4.6f * u)
+        fuselagePath.cubicTo(-15.5f * u, -9.8f * u, -9.5f * u, -15.4f * u, -3.0f * u, -15.8f * u)
+        fuselagePath.lineTo(9.2f * u, -15.6f * u)
+        fuselagePath.lineTo(19.2f * u, -7.8f * u)
+        fuselagePath.lineTo(noseEndX, if (buildStage >= 6) -3.4f * u else -7.6f * u)
+        fuselagePath.lineTo(noseEndX, if (buildStage >= 6) 3.6f * u else 8.2f * u)
+        fuselagePath.cubicTo(noseEndX - 5f * u, 7.6f * u, 16f * u, 9.8f * u, 8.5f * u, 10.2f * u)
+        fuselagePath.cubicTo(-2.5f * u, 10.6f * u, -12.5f * u, 7.6f * u, -40.8f * u, 2.2f * u)
         fuselagePath.close()
 
-        mat.configureLinear(mat.scarletCylinderPaint, 0f, -9.5f * u, 0f, 9.5f * u)
-        canvas.drawPath(fuselagePath, mat.scarletCylinderPaint)
-        canvas.drawLine(-32f * u, -2.6f * u, noseEndX - 4f * u, -7.2f * u, mat.scarletSpecularPaint)
+        canvas.drawPath(fuselagePath, cardinalWhitePaint)
+        canvas.save()
+        canvas.clipPath(fuselagePath)
+        canvas.drawRect(-42f * u, 5.8f * u, 34f * u, 12f * u, cardinalWhiteShadePaint)
+
+        cardinalAftPath.reset()
+        cardinalAftPath.moveTo(-42f * u, -18f * u)
+        cardinalAftPath.lineTo(35f * u, -18f * u)
+        cardinalAftPath.lineTo(35f * u, -0.6f * u)
+        cardinalAftPath.lineTo(-4f * u, -0.2f * u)
+        cardinalAftPath.cubicTo(-10.5f * u, -0.2f * u, -12.8f * u, 2.2f * u, -17.5f * u, 5.2f * u)
+        cardinalAftPath.lineTo(-42f * u, 5.2f * u)
+        cardinalAftPath.close()
+        mat.configureLinear(mat.scarletCylinderPaint, 0f, -15f * u, 0f, 5f * u)
+        canvas.drawPath(cardinalAftPath, mat.scarletCylinderPaint)
+
+        for (idx in 0..2) {
+            val dy = idx * 1.45f * u
+            cardinalPinstripePath.reset()
+            cardinalPinstripePath.moveTo(noseEndX, 0.8f * u + dy)
+            cardinalPinstripePath.lineTo(-3.5f * u, 1.4f * u + dy)
+            cardinalPinstripePath.cubicTo(-9.0f * u, 1.5f * u + dy, -11.8f * u, 4.2f * u + dy * 1.1f, -16.5f * u, 7.2f * u + dy)
+            canvas.drawPath(cardinalPinstripePath, cardinalMaroonStripePaint)
+        }
+        canvas.restore()
 
         if (buildStage < 6) {
-            mat.configureLinear(mat.chromePaint, 20.6f * u, -8.8f * u, 20.6f * u, 8.8f * u)
-            canvas.drawRect(19.2f * u, -8.8f * u, 22.0f * u, 8.8f * u, mat.chromePaint)
-            canvas.drawRect(19.2f * u, -8.8f * u, 22.0f * u, 8.8f * u, inkDetailPaint)
-            canvas.drawLine(22.0f * u, -5.5f * u, 26.8f * u, -2.5f * u, inkOuterPaint)
-            canvas.drawLine(22.0f * u, 5.5f * u, 26.8f * u, 2.5f * u, inkOuterPaint)
+            mat.configureLinear(mat.chromePaint, 19.6f * u, -7.8f * u, 19.6f * u, 8.0f * u)
+            canvas.drawRect(18.2f * u, -7.8f * u, 21.0f * u, 8.0f * u, mat.chromePaint)
+            canvas.drawRect(18.2f * u, -7.8f * u, 21.0f * u, 8.0f * u, inkDetailPaint)
+            canvas.drawLine(21.0f * u, -4.5f * u, 25.5f * u, -1.8f * u, inkOuterPaint)
+            canvas.drawLine(21.0f * u, 4.5f * u, 25.5f * u, 1.8f * u, inkOuterPaint)
         }
-        canvas.drawLine(-15f * u, -5.0f * u, -15f * u, 6.6f * u, inkDetailPaint)
-        canvas.drawLine(9.5f * u, -8.6f * u, 9.5f * u, 8.6f * u, inkDetailPaint)
         canvas.drawPath(fuselagePath, inkOuterPaint)
 
         if (buildStage >= 2) {
-            mat.configureLinear(mat.scarletCylinderPaint, -34f * u, -1.2f * u, -34f * u, 2.4f * u)
-            canvas.drawRoundRect(-41.5f * u, -1.2f * u, -27.5f * u, 2.4f * u, 1.8f * u, 1.8f * u, mat.scarletCylinderPaint)
-            canvas.drawRoundRect(-41.5f * u, -1.2f * u, -27.5f * u, 2.4f * u, 1.8f * u, 1.8f * u, inkOuterPaint)
+            canvas.drawRoundRect(-42.5f * u, 0.2f * u, -29.5f * u, 2.5f * u, 1.1f * u, 1.1f * u, cardinalWhitePaint)
+            canvas.drawRoundRect(-42.5f * u, 0.2f * u, -29.5f * u, 2.5f * u, 1.1f * u, 1.1f * u, inkOuterPaint)
         }
 
+        // Counter-flipped "N2028Q" registration
+        canvas.save()
+        canvas.translate(-27.0f * u, 2.8f * u)
+        if (planeDir < 0) canvas.scale(-1f, 1f)
+        canvas.drawText("N2028Q", 0f, 0f, cardinalTailNumberPaint)
+        canvas.restore()
+
         if (fuelCapOpen) {
-            mat.configureLinear(mat.chromePaint, 13.3f * u, -12.0f * u, 13.3f * u, -9.0f * u)
-            canvas.drawRect(11.5f * u, -12.0f * u, 15.2f * u, -9.0f * u, mat.chromePaint)
-            canvas.drawRect(11.5f * u, -12.0f * u, 15.2f * u, -9.0f * u, inkDetailPaint)
+            mat.configureLinear(mat.chromePaint, 13.3f * u, -12.0f * u, 13.3f * u, -8.5f * u)
+            canvas.drawRect(11.5f * u, -12.0f * u, 15.2f * u, -8.5f * u, mat.chromePaint)
+            canvas.drawRect(11.5f * u, -12.0f * u, 15.2f * u, -8.5f * u, inkDetailPaint)
         }
 
         if (buildStage >= 6) {
-            mat.configureLinear(mat.scarletCylinderPaint, 26f * u, -9.4f * u, 26f * u, 9.4f * u)
-            canvas.drawRoundRect(21.8f * u, -9.4f * u, 31.8f * u, 9.4f * u, 4.4f * u, 4.4f * u, mat.scarletCylinderPaint)
-            canvas.drawRoundRect(21.8f * u, -9.4f * u, 31.8f * u, 9.4f * u, 4.4f * u, 4.4f * u, inkOuterPaint)
-            for (slot in -2..2) {
-                val ly = slot * 2.8f * u
-                canvas.drawLine(24.5f * u, ly, 29.2f * u, ly, inkDetailPaint)
+            for (slot in -1..1) {
+                val ly = -1.8f * u + slot * 2.1f * u
+                canvas.drawLine(25.5f * u, ly, 30.5f * u, ly, inkDetailPaint)
             }
         }
 
+        // Cabin windows & interior (Stage 4+ shows enclosed cabin frame, burgundy seats & antennas)
+        cardinalWindshieldPath.reset()
+        cardinalWindshieldPath.moveTo(9.2f * u, -14.4f * u)
+        cardinalWindshieldPath.lineTo(18.2f * u, -7.8f * u)
+        cardinalWindshieldPath.lineTo(-12.2f * u, -7.6f * u)
+        cardinalWindshieldPath.lineTo(-4.0f * u, -14.4f * u)
+        cardinalWindshieldPath.close()
+        canvas.drawPath(cardinalWindshieldPath, cardinalCabinInteriorPaint)
+        canvas.drawRoundRect(0.2f * u, -11.8f * u, 3.8f * u, -7.2f * u, 1.0f * u, 1.0f * u, cardinalBurgundySeatPaint)
+        canvas.drawRoundRect(-7.5f * u, -11.4f * u, -4.2f * u, -7.2f * u, 1.0f * u, 1.0f * u, cardinalBurgundySeatPaint)
+
         if (pilotSeatedInCockpit) {
             canvas.save()
-            canvas.translate(-2.2f * u, -6.5f * u)
-            canvas.scale(0.84f, 0.84f)
+            canvas.clipPath(cardinalWindshieldPath)
+            canvas.translate(4.2f * u, -4.5f * u)
+            canvas.scale(0.66f, 0.66f)
             rig.drawVehicleBustAce(
                 canvas = canvas,
                 u = u,
                 expression = AceExpression.PROUD_PILOT,
-                earSwingDeg = if (propSpinBlur) 56f else 14f,
+                earSwingDeg = if (propSpinBlur) 28f else 12f,
                 isWaving = false,
                 waveAngleDeg = 0f,
                 hasSteeringArm = false
@@ -583,83 +712,90 @@ class PlaneStoryPropsRenderer(
             canvas.restore()
         }
 
-        canvas.drawRoundRect(-9.8f * u, -10.6f * u, 4.2f * u, -6.8f * u, 2.2f * u, 2.2f * u, cockpitLeatherPaint)
-        canvas.drawRoundRect(-9.8f * u, -10.6f * u, 4.2f * u, -6.8f * u, 2.2f * u, 2.2f * u, inkOuterPaint)
-        canvas.drawLine(4.0f * u, -9.2f * u, 7.2f * u, -13.8f * u, inkOuterPaint)
-
-        if (buildStage >= 3) {
-            canvas.drawLine(3.5f * u, 7.8f * u, 7.5f * u, 20.0f * u, strutWoodPaint)
-            canvas.drawLine(-5.0f * u, 7.5f * u, 7.5f * u, 20.0f * u, strutWoodPaint)
-            mat.configureSphere(mat.velvetBlackPaint, 7.5f * u, 20.8f * u, 5.5f * u, 5.5f * u)
-            canvas.drawCircle(7.5f * u, 20.8f * u, 5.5f * u, mat.velvetBlackPaint)
-            canvas.drawCircle(7.5f * u, 20.8f * u, 5.5f * u, inkOuterPaint)
-            mat.configureSphere(mat.scarletSpherePaint, 7.5f * u, 20.8f * u, 2.5f * u, 2.5f * u)
-            canvas.drawCircle(7.5f * u, 20.8f * u, 2.5f * u, mat.scarletSpherePaint)
-            mat.configureLinear(mat.chromePaint, 7.5f * u, 19.9f * u, 7.5f * u, 21.7f * u)
-            canvas.drawCircle(7.5f * u, 20.8f * u, 0.9f * u, mat.chromePaint)
-        }
-
         if (buildStage >= 4) {
-            wingPath.reset()
-            wingPath.moveTo(-12.5f * u, 4.2f * u)
-            wingPath.lineTo(19.5f * u, 3.4f * u)
-            wingPath.quadTo(22.5f * u, 6.2f * u, 18.5f * u, 9.8f * u)
-            wingPath.lineTo(-13.5f * u, 9.6f * u)
-            wingPath.quadTo(-15.5f * u, 7.0f * u, -12.5f * u, 4.2f * u)
-            wingPath.close()
-            mat.configureLinear(mat.scarletCylinderPaint, 3f * u, 3.4f * u, 3f * u, 9.8f * u)
-            canvas.drawPath(wingPath, mat.scarletCylinderPaint)
-            canvas.drawPath(wingPath, inkOuterPaint)
+            canvas.drawPath(cardinalWindshieldPath, cardinalCabinGlassPaint)
+            canvas.drawLine(8.8f * u, -14.8f * u, 9.5f * u, -7.4f * u, cardinalRedPaint)
+            canvas.drawLine(1.5f * u, -14.8f * u, 1.2f * u, -7.4f * u, cardinalRedPaint)
+            canvas.drawPath(cardinalWindshieldPath, inkOuterPaint)
+
+            cardinalRearWindowPath.reset()
+            cardinalRearWindowPath.moveTo(-4.8f * u, -13.4f * u)
+            cardinalRearWindowPath.lineTo(-0.2f * u, -13.4f * u)
+            cardinalRearWindowPath.lineTo(-0.4f * u, -8.2f * u)
+            cardinalRearWindowPath.quadTo(-6.2f * u, -8.2f * u, -11.5f * u, -9.2f * u)
+            cardinalRearWindowPath.close()
+            canvas.drawPath(cardinalRearWindowPath, cardinalCabinInteriorPaint)
+            canvas.drawPath(cardinalRearWindowPath, cardinalCabinGlassPaint)
+            canvas.drawPath(cardinalRearWindowPath, inkOuterPaint)
 
             if (buildStage == 4 && isStrutJammed) {
-                canvas.drawLine(-6.5f * u, 4.2f * u, -12.5f * u, -14.5f * u, strutWoodPaint)
-                canvas.drawLine(12.5f * u, 4.2f * u, 19.8f * u, -11.2f * u, strutWoodPaint)
+                // Jammed high-wing spar bracket sticking up off the roof prior to Act 4 Eureka fix
+                canvas.drawLine(-4.0f * u, -15.6f * u, -12.5f * u, -24.5f * u, strutWoodPaint)
+                canvas.drawLine(6.0f * u, -15.6f * u, 14.5f * u, -22.2f * u, strutWoodPaint)
             }
         }
 
+        // Near Trailing-Link Main Gear Strut & Wheel (Stage 3+)
+        if (buildStage >= 3) {
+            canvas.drawLine(1.2f * u, 8.6f * u, -2.8f * u, 20.6f * u, cardinalGearStrutPaint)
+            canvas.drawLine(1.2f * u, 8.6f * u, -2.8f * u, 20.6f * u, inkDetailPaint)
+            mat.configureSphere(mat.velvetBlackPaint, -2.8f * u, 20.8f * u, 4.3f * u, 4.3f * u)
+            canvas.drawCircle(-2.8f * u, 20.8f * u, 4.3f * u, mat.velvetBlackPaint)
+            canvas.drawCircle(-2.8f * u, 20.8f * u, 4.3f * u, inkOuterPaint)
+            canvas.drawCircle(-2.8f * u, 20.8f * u, 2.2f * u, mat.chromePaint)
+            canvas.drawCircle(-2.8f * u, 20.8f * u, 1.0f * u, cardinalRedPaint)
+        }
+
+        // Stage 5+: Cantilever High Wing + Twin Roof Antennas (zero wing struts!)
         if (buildStage >= 5) {
-            canvas.drawLine(-7.5f * u, -18.5f * u, 12.5f * u, 4.2f * u, inkDetailPaint)
-            canvas.drawLine(13.5f * u, -19.2f * u, -6.5f * u, 4.2f * u, inkDetailPaint)
-            canvas.drawLine(-7.5f * u, -18.5f * u, -6.5f * u, 4.5f * u, strutWoodPaint)
-            canvas.drawLine(13.5f * u, -19.2f * u, 12.5f * u, 4.2f * u, strutWoodPaint)
+            canvas.drawLine(2.8f * u, -15.6f * u, -1.8f * u, -24.5f * u, cardinalGearStrutPaint)
+            canvas.drawLine(-5.2f * u, -15.2f * u, -10.5f * u, -24.0f * u, cardinalGearStrutPaint)
 
             wingPath.reset()
-            wingPath.moveTo(-16.5f * u, -21.5f * u)
-            wingPath.cubicTo(-2f * u, -24.8f * u, 12f * u, -25.6f * u, 24.5f * u, -23.8f * u)
-            wingPath.quadTo(27.5f * u, -20.5f * u, 22.8f * u, -17.5f * u)
-            wingPath.cubicTo(10f * u, -18.8f * u, -3f * u, -18.0f * u, -15.5f * u, -16.2f * u)
-            wingPath.quadTo(-19.0f * u, -18.8f * u, -16.5f * u, -21.5f * u)
+            wingPath.moveTo(-18.5f * u, -19.0f * u)
+            wingPath.cubicTo(-8f * u, -22.6f * u, 7f * u, -23.0f * u, 16.5f * u, -21.0f * u)
+            wingPath.quadTo(20.5f * u, -17.8f * u, 15.8f * u, -15.0f * u)
+            wingPath.cubicTo(6f * u, -15.8f * u, -7f * u, -14.8f * u, -17.5f * u, -14.2f * u)
+            wingPath.quadTo(-21.2f * u, -16.8f * u, -18.5f * u, -19.0f * u)
             wingPath.close()
-            mat.configureLinear(mat.scarletCylinderPaint, 4f * u, -25.6f * u, 4f * u, -16.2f * u)
-            canvas.drawPath(wingPath, mat.scarletCylinderPaint)
-            canvas.drawLine(-13f * u, -20.8f * u, 22f * u, -23.0f * u, mat.scarletSpecularPaint)
+            canvas.drawPath(wingPath, cardinalRedPaint)
+            canvas.drawLine(-15.5f * u, -15.2f * u, 15.0f * u, -15.5f * u, cardinalWingUnderPaint)
+            canvas.drawLine(-14.0f * u, -19.8f * u, 15.0f * u, -21.0f * u, mat.scarletSpecularPaint)
+
+            cardinalWingTipPath.reset()
+            cardinalWingTipPath.moveTo(-18.2f * u, -19.2f * u)
+            cardinalWingTipPath.quadTo(-20.8f * u, -16.8f * u, -17.2f * u, -14.5f * u)
+            cardinalWingTipPath.quadTo(-15.5f * u, -16.8f * u, -18.2f * u, -19.2f * u)
+            cardinalWingTipPath.close()
+            canvas.drawPath(cardinalWingTipPath, cardinalWhitePaint)
             canvas.drawPath(wingPath, inkOuterPaint)
         }
 
+        // Stage 7+: 2-Blade Black Prop (White Tips) + Pointed Cherry-Red Conical Spinner
         if (buildStage >= 7) {
-            val propCx = 33.2f * u
+            val propCx = 33.4f * u
             if (propSpinBlur) {
-                val span = cos(Math.toRadians(propAngleDeg.toDouble())).toFloat() * 16.5f * u
-                mat.drawRadialGlow(canvas, propCx, 0f, 5.2f * u, 18.2f * u, mat.propDiscPaint, 200)
+                val span = cos(Math.toRadians(propAngleDeg.toDouble())).toFloat() * 15.8f * u
+                mat.drawRadialGlow(canvas, propCx, 0.1f * u, 5.2f * u, 17.5f * u, mat.propDiscPaint, 200)
                 canvas.drawLine(propCx, -span, propCx, span, strutWoodPaint)
             } else {
-                val bladeHalf = cos(Math.toRadians(propAngleDeg.toDouble())).toFloat() * 16.0f * u
-                canvas.drawOval(
-                    propCx - 2.0f * u, -absVal(bladeHalf).coerceAtLeast(3.5f * u),
-                    propCx + 2.0f * u, absVal(bladeHalf).coerceAtLeast(3.5f * u),
-                    deskOakDarkPaint
-                )
-                canvas.drawOval(
-                    propCx - 2.0f * u, -absVal(bladeHalf).coerceAtLeast(3.5f * u),
-                    propCx + 2.0f * u, absVal(bladeHalf).coerceAtLeast(3.5f * u),
-                    inkOuterPaint
-                )
+                val bladeHalf = absVal(cos(Math.toRadians(propAngleDeg.toDouble())).toFloat() * 15.5f * u).coerceAtLeast(3.5f * u)
+                canvas.drawOval(propCx - 1.8f * u, -bladeHalf, propCx + 1.8f * u, bladeHalf, cardinalBlackBladePaint)
+                canvas.drawOval(propCx - 1.6f * u, -bladeHalf, propCx + 1.6f * u, -bladeHalf + 2.4f * u, cardinalPropTipPaint)
+                canvas.drawOval(propCx - 1.6f * u, bladeHalf - 2.4f * u, propCx + 1.6f * u, bladeHalf, cardinalPropTipPaint)
+                canvas.drawOval(propCx - 1.8f * u, -bladeHalf, propCx + 1.8f * u, bladeHalf, inkOuterPaint)
             }
-            mat.configureLinear(mat.chromePaint, propCx - 0.6f * u, -2.6f * u, propCx - 0.6f * u, 2.6f * u)
-            canvas.drawCircle(propCx - 0.6f * u, 0f, 2.6f * u, mat.chromePaint)
-            canvas.drawCircle(propCx - 0.6f * u, 0f, 2.6f * u, inkOuterPaint)
+            cardinalSpinnerPath.reset()
+            cardinalSpinnerPath.moveTo(32.5f * u, -3.8f * u)
+            cardinalSpinnerPath.quadTo(36.2f * u, -2.0f * u, 38.4f * u, 0.1f * u)
+            cardinalSpinnerPath.quadTo(36.2f * u, 2.2f * u, 32.5f * u, 4.0f * u)
+            cardinalSpinnerPath.close()
+            canvas.drawPath(cardinalSpinnerPath, cardinalRedPaint)
+            canvas.drawLine(33.2f * u, -2.0f * u, 37.2f * u, -0.3f * u, mat.scarletSpecularPaint)
+            canvas.drawPath(cardinalSpinnerPath, inkOuterPaint)
         }
 
+        inkOuterPaint.strokeWidth = prevOuterW
         canvas.restore()
     }
 

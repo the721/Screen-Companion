@@ -539,11 +539,11 @@ private fun FlightDeckTriggersCard(
             )
 
             Button(
-                onClick = { onTrigger(StageCommand.TriggerPlaneStory(), "Plane Builder Story") },
+                onClick = { onTrigger(StageCommand.TriggerPlaneStory(), "Cardinal RG Story") },
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("★ Build & Fly Plane Story (6-Act Epic)")
+                Text("★ Build & Fly Cardinal RG Story (6-Act Epic)")
             }
 
             Button(
@@ -588,10 +588,10 @@ private fun FlightDeckTriggersCard(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { onTrigger(StageCommand.TriggerBiplane(), "Red Biplane") },
+                    onClick = { onTrigger(StageCommand.TriggerBiplane(), "Cessna Cardinal RG") },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
-                ) { Text("Red Biplane") }
+                ) { Text("Cardinal RG") }
                 Button(
                     onClick = { onTrigger(StageCommand.TriggerConvertible(), "Red Convertible") },
                     enabled = enabled,

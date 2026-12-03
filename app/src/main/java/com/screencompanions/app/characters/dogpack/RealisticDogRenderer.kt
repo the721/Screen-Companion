@@ -128,6 +128,7 @@ class RealisticDogRenderer {
     private val nosePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val collarPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tonguePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val propPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -136,24 +137,30 @@ class RealisticDogRenderer {
         textAlign = Paint.Align.CENTER
     }
 
-    // Unit-space gradients keyed to breed palettes (cached to avoid draw-loop allocations)
-    private val greyDaneShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF9198A1.toInt(), 0xFF6B737D.toInt(), 0xFF474E57.toInt()), floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP)
-    private val greyDaneDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF68707A.toInt(), 0xFF454C55.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+    // Unit-space gradients keyed to the 6 photographed dogs (cached to avoid draw-loop allocations)
+    // 1. Blue-grey & rust-tan Doberman-point Great Dane
+    private val greyDaneShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF5D626A.toInt(), 0xFF454950.toInt(), 0xFF2E3137.toInt()), floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP)
+    private val greyDaneDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF474B53.toInt(), 0xFF282B31.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 
-    private val blackDaneShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF3E424A.toInt(), 0xFF202329.toInt(), 0xFF101216.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-    private val blackDaneDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF23262C.toInt(), 0xFF0E1014.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+    // 2. Glossy Black Great Dane w/ narrow white sternum stripe & red collar
+    private val blackDaneShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF353942.toInt(), 0xFF1A1D22.toInt(), 0xFF0C0E11.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    private val blackDaneDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF1E2127.toInt(), 0xFF090B0E.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 
-    private val kangalShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFFD6BE96.toInt(), 0xFFB8996B.toInt(), 0xFF8B6D46.toInt()), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
-    private val kangalDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF9B7E55.toInt(), 0xFF6D5434.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+    // 3. Kangal w/ pale oatmeal-buff saddle & white collar/legs
+    private val kangalShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFFE2D4B5.toInt(), 0xFFCBB894.toInt(), 0xFFA89470.toInt()), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+    private val kangalDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFFB39F7B.toInt(), 0xFF836F4F.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 
-    private val pitLabShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF373B42.toInt(), 0xFF1D2026.toInt(), 0xFF111317.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-    private val pitLabDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF1E2127.toInt(), 0xFF0D0F12.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+    // 4. Compact Glossy Black Pit/Lab w/ small white chest tuft & blue tag
+    private val pitLabShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF343840.toInt(), 0xFF191C21.toInt(), 0xFF0D0F13.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    private val pitLabDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF1C1F25.toInt(), 0xFF0A0C0F.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 
-    private val collieShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF2E3138.toInt(), 0xFF171A1F.toInt(), 0xFF0E1014.toInt()), floatArrayOf(0f, 0.60f, 1f), Shader.TileMode.CLAMP)
-    private val collieDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF1A1D22.toInt(), 0xFF0A0C0F.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+    // 5. Rich Chocolate/Red Tri-Color Border Collie (mahogany brown, copper tan points, white ruff/socks)
+    private val collieShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF7D4C30.toInt(), 0xFF59321D.toInt(), 0xFF3B2012.toInt()), floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP)
+    private val collieDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF59331E.toInt(), 0xFF331B0E.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 
-    private val chowShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFFE09545.toInt(), 0xFFC27227.toInt(), 0xFF8E4D14.toInt()), floatArrayOf(0f, 0.60f, 1f), Shader.TileMode.CLAMP)
-    private val chowDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFF9F5B1E.toInt(), 0xFF6D390D.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+    // 6. Golden-Fawn / Sable Chow Mix w/ bold black muzzle mask & silver tag
+    private val chowShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFFDDB67A.toInt(), 0xFFBD8F52.toInt(), 0xFF8C6333.toInt()), floatArrayOf(0f, 0.60f, 1f), Shader.TileMode.CLAMP)
+    private val chowDarkShader = LinearGradient(0f, -1f, 0f, 1f, intArrayOf(0xFFA97B42.toInt(), 0xFF775126.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 
     private val shadowGradient = RadialGradient(0f, 0f, 1f, intArrayOf(0x88000000.toInt(), 0x33000000.toInt(), 0x00000000), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
 
@@ -444,37 +451,55 @@ class RealisticDogRenderer {
         canvas.clipPath(path)
         canvas.drawOval(hx - hipR, (sy + hy) * 0.5f + chestR * 0.22f, sx + chestR, chestBottomY + chestR * 0.55f, bellyShadowPaint)
 
-        // Breed-specific torso markings
+        // Breed-specific torso & chest markings matching the 6 photographed dogs
         when (breed) {
-            DogBreed.BLACK_GREAT_DANE, DogBreed.BLACK_PIT_LAB -> {
-                // Crisp white chest blaze
+            DogBreed.GREY_GREAT_DANE -> {
+                // Warm fawn-rust tan breast patches below shoulders
+                tanMarkingPaint.shader = null
+                tanMarkingPaint.color = 0xFFC99056.toInt()
+                canvas.drawOval(sx + chestR * 0.25f, sy + chestR * 0.16f, sx + chestR * 0.85f, sy + chestR * 0.78f, tanMarkingPaint)
+            }
+            DogBreed.BLACK_GREAT_DANE -> {
+                // Slim vertical white sternum blaze matching photo
                 markingPaint.shader = null
-                markingPaint.color = 0xFFF2F1ED.toInt()
+                markingPaint.color = 0xFFF3F2EE.toInt()
                 blazePath.reset()
-                blazePath.moveTo(sx + chestR * 0.72f, sy - chestR * 0.25f)
-                blazePath.cubicTo(sx + chestR * 0.95f, sy + chestR * 0.28f, sx + chestR * 0.65f, sy + chestR * 0.92f, sx + chestR * 0.16f, sy + chestR * 0.85f)
-                blazePath.cubicTo(sx + chestR * 0.42f, sy + chestR * 0.42f, sx + chestR * 0.46f, sy + chestR * 0.02f, sx + chestR * 0.72f, sy - chestR * 0.25f)
+                blazePath.moveTo(sx + chestR * 0.68f, sy - chestR * 0.05f)
+                blazePath.cubicTo(sx + chestR * 0.84f, sy + chestR * 0.25f, sx + chestR * 0.62f, sy + chestR * 0.78f, sx + chestR * 0.34f, sy + chestR * 0.82f)
+                blazePath.cubicTo(sx + chestR * 0.50f, sy + chestR * 0.42f, sx + chestR * 0.48f, sy + chestR * 0.12f, sx + chestR * 0.68f, sy - chestR * 0.05f)
                 blazePath.close()
                 canvas.drawPath(blazePath, markingPaint)
             }
-            DogBreed.TRICOLOR_BORDER_COLLIE -> {
-                // White ruff collar & chest apron + tan shoulder kiss
+            DogBreed.BLACK_PIT_LAB -> {
+                // Compact low white chest spot between front legs
                 markingPaint.shader = null
-                markingPaint.color = 0xFFF5F4F0.toInt()
-                canvas.drawOval(sx + chestR * 0.10f, sy - chestR * 0.60f, sx + chestR * 0.92f, sy + chestR * 0.95f, markingPaint)
-                // Tan trim along cheek-shoulder boundary and flank
+                markingPaint.color = 0xFFF1F0EC.toInt()
+                canvas.drawOval(sx + chestR * 0.28f, sy + chestR * 0.40f, sx + chestR * 0.68f, sy + chestR * 0.82f, markingPaint)
+            }
+            DogBreed.KANGAL -> {
+                // Wide bright white collar & white chest/underbelly transition
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF4F2EC.toInt()
+                canvas.drawOval(sx - chestR * 0.18f, sy - chestR * 0.78f, sx + chestR * 0.96f, sy + chestR * 0.96f, markingPaint)
+                canvas.drawOval(hx - hipR * 0.1f, (sy + hy) * 0.5f + chestR * 0.15f, sx + chestR * 0.6f, chestBottomY + chestR * 0.45f, markingPaint)
+            }
+            DogBreed.TRICOLOR_BORDER_COLLIE -> {
+                // Lush feathered white neck ruff & chest apron + copper-tan trim
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF6F5F1.toInt()
+                canvas.drawOval(sx + chestR * 0.05f, sy - chestR * 0.64f, sx + chestR * 0.94f, sy + chestR * 0.96f, markingPaint)
                 tanMarkingPaint.shader = null
                 tanMarkingPaint.color = 0xFFC57B3A.toInt()
-                canvas.drawOval(sx - chestR * 0.05f, sy + chestR * 0.35f, sx + chestR * 0.48f, sy + chestR * 0.82f, tanMarkingPaint)
-                canvas.drawOval(hx - hipR * 0.38f, hy + hipR * 0.25f, hx + hipR * 0.22f, hy + hipR * 0.68f, tanMarkingPaint)
+                canvas.drawOval(sx - chestR * 0.08f, sy + chestR * 0.32f, sx + chestR * 0.45f, sy + chestR * 0.82f, tanMarkingPaint)
+                canvas.drawOval(hx - hipR * 0.36f, hy + hipR * 0.24f, hx + hipR * 0.24f, hy + hipR * 0.68f, tanMarkingPaint)
             }
             DogBreed.SMOOTH_CHOW -> {
-                // Thick smooth ruff around chest/neck
+                // Creamy pale-gold feathered chest ruff & feathery belly fringe
                 markingPaint.shader = null
-                markingPaint.color = 0xFFE9A558.toInt()
-                canvas.drawOval(sx - chestR * 0.08f, sy - chestR * 0.56f, sx + chestR * 0.92f, sy + chestR * 0.86f, markingPaint)
+                markingPaint.color = 0xFFEAD2A6.toInt()
+                canvas.drawOval(sx - chestR * 0.10f, sy - chestR * 0.58f, sx + chestR * 0.94f, sy + chestR * 0.88f, markingPaint)
+                canvas.drawOval(hx - hipR * 0.2f, (sy + hy) * 0.5f + chestR * 0.25f, sx + chestR * 0.6f, chestBottomY + chestR * 0.40f, markingPaint)
             }
-            else -> {}
         }
         canvas.restore()
     }
@@ -502,11 +527,60 @@ class RealisticDogRenderer {
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
 
-        // Muscular forearm tapering toward wrist
+        // Upper arm / leg color transitions per breed (Kangal white legs, Grey Dane rust-tan forearms)
         paint.strokeWidth = pawThickness * 1.65f
+        if (breed == DogBreed.KANGAL) {
+            markingPaint.shader = null
+            markingPaint.color = 0xFFEFECE4.toInt()
+            markingPaint.style = Paint.Style.STROKE
+            markingPaint.strokeCap = Paint.Cap.ROUND
+            markingPaint.strokeWidth = pawThickness * 1.62f
+            canvas.drawLine(sx - pawThickness * 0.25f, sy + pawThickness * 0.4f, elbowX, elbowY, markingPaint)
+            markingPaint.strokeWidth = pawThickness * 1.12f
+            canvas.drawLine(elbowX, elbowY, wristX, wristY, markingPaint)
+            markingPaint.style = Paint.Style.FILL
+            paint.style = Paint.Style.FILL
+            drawPaw(canvas, breed, wristX, wristY, pawThickness, markingPaint, isFront = true)
+            return
+        }
+
         canvas.drawLine(sx - pawThickness * 0.25f, sy + pawThickness * 0.4f, elbowX, elbowY, paint)
-        paint.strokeWidth = pawThickness * 1.12f
-        canvas.drawLine(elbowX, elbowY, wristX, wristY, paint)
+        when (breed) {
+            DogBreed.GREY_GREAT_DANE -> {
+                tanMarkingPaint.shader = null
+                tanMarkingPaint.color = 0xFFC99056.toInt()
+                tanMarkingPaint.style = Paint.Style.STROKE
+                tanMarkingPaint.strokeCap = Paint.Cap.ROUND
+                tanMarkingPaint.strokeWidth = pawThickness * 1.14f
+                canvas.drawLine(elbowX, elbowY, wristX, wristY, tanMarkingPaint)
+                tanMarkingPaint.style = Paint.Style.FILL
+                paint.style = Paint.Style.FILL
+                drawPaw(canvas, breed, wristX, wristY, pawThickness, tanMarkingPaint, isFront = true)
+                return
+            }
+            DogBreed.TRICOLOR_BORDER_COLLIE -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF5F4F0.toInt()
+                markingPaint.style = Paint.Style.STROKE
+                markingPaint.strokeCap = Paint.Cap.ROUND
+                markingPaint.strokeWidth = pawThickness * 1.12f
+                canvas.drawLine(elbowX, elbowY, wristX, wristY, markingPaint)
+                markingPaint.style = Paint.Style.FILL
+            }
+            DogBreed.SMOOTH_CHOW -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFE6CBA0.toInt()
+                markingPaint.style = Paint.Style.STROKE
+                markingPaint.strokeCap = Paint.Cap.ROUND
+                markingPaint.strokeWidth = pawThickness * 1.16f
+                canvas.drawLine(elbowX, elbowY, wristX, wristY, markingPaint)
+                markingPaint.style = Paint.Style.FILL
+            }
+            else -> {
+                paint.strokeWidth = pawThickness * 1.12f
+                canvas.drawLine(elbowX, elbowY, wristX, wristY, paint)
+            }
+        }
         paint.style = Paint.Style.FILL
 
         // Paw pad & toes
@@ -539,10 +613,15 @@ class RealisticDogRenderer {
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeWidth = pawThickness * 1.95f
             canvas.drawLine(hx, hy, kneeX, kneeY, paint)
-            paint.strokeWidth = pawThickness * 1.10f
-            canvas.drawLine(kneeX, kneeY, pawX, pawY, paint)
+            markingPaint.shader = null
+            markingPaint.color = 0xFFE6CBA0.toInt()
+            markingPaint.style = Paint.Style.STROKE
+            markingPaint.strokeCap = Paint.Cap.ROUND
+            markingPaint.strokeWidth = pawThickness * 1.12f
+            canvas.drawLine(kneeX, kneeY, pawX, pawY, markingPaint)
+            markingPaint.style = Paint.Style.FILL
             paint.style = Paint.Style.FILL
-            drawPaw(canvas, breed, pawX, pawY, pawThickness, paint, isFront = false)
+            drawPaw(canvas, breed, pawX, pawY, pawThickness, markingPaint, isFront = false)
             return
         }
 
@@ -560,8 +639,49 @@ class RealisticDogRenderer {
         canvas.drawLine(hx - pawThickness * 0.25f, hy + pawThickness * 0.2f, stifleX, stifleY, paint)
         paint.strokeWidth = pawThickness * 1.45f
         canvas.drawLine(stifleX, stifleY, hockX, hockY, paint)
-        paint.strokeWidth = pawThickness * 1.05f
-        canvas.drawLine(hockX, hockY, pawX, pawY, paint)
+
+        when (breed) {
+            DogBreed.GREY_GREAT_DANE -> {
+                tanMarkingPaint.shader = null
+                tanMarkingPaint.color = 0xFFC99056.toInt()
+                tanMarkingPaint.style = Paint.Style.STROKE
+                tanMarkingPaint.strokeCap = Paint.Cap.ROUND
+                tanMarkingPaint.strokeWidth = pawThickness * 1.08f
+                canvas.drawLine(hockX, hockY, pawX, pawY, tanMarkingPaint)
+                tanMarkingPaint.style = Paint.Style.FILL
+                paint.style = Paint.Style.FILL
+                drawPaw(canvas, breed, pawX, pawY, pawThickness, tanMarkingPaint, isFront = false)
+                return
+            }
+            DogBreed.KANGAL -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFEFECE4.toInt()
+                markingPaint.style = Paint.Style.STROKE
+                markingPaint.strokeCap = Paint.Cap.ROUND
+                markingPaint.strokeWidth = pawThickness * 1.08f
+                canvas.drawLine(hockX, hockY, pawX, pawY, markingPaint)
+                markingPaint.style = Paint.Style.FILL
+                paint.style = Paint.Style.FILL
+                drawPaw(canvas, breed, pawX, pawY, pawThickness, markingPaint, isFront = false)
+                return
+            }
+            DogBreed.SMOOTH_CHOW -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFE6CBA0.toInt()
+                markingPaint.style = Paint.Style.STROKE
+                markingPaint.strokeCap = Paint.Cap.ROUND
+                markingPaint.strokeWidth = pawThickness * 1.08f
+                canvas.drawLine(hockX, hockY, pawX, pawY, markingPaint)
+                markingPaint.style = Paint.Style.FILL
+                paint.style = Paint.Style.FILL
+                drawPaw(canvas, breed, pawX, pawY, pawThickness, markingPaint, isFront = false)
+                return
+            }
+            else -> {
+                paint.strokeWidth = pawThickness * 1.05f
+                canvas.drawLine(hockX, hockY, pawX, pawY, paint)
+            }
+        }
         paint.style = Paint.Style.FILL
 
         drawPaw(canvas, breed, pawX, pawY, pawThickness, paint, isFront = false)
@@ -633,18 +753,22 @@ class RealisticDogRenderer {
 
         when (dog.breed) {
             DogBreed.SMOOTH_CHOW -> {
-                // High curled tail resting forward over the back
-                paint.strokeWidth = baseUnit * 0.15f
+                // High plumed golden-cream curled tail resting forward over back
+                paint.shader = null
+                paint.color = 0xFFE7CE9F.toInt()
+                paint.strokeWidth = baseUnit * 0.18f
                 tailPath.moveTo(startX, startY)
                 tailPath.cubicTo(
-                    startX - baseUnit * 0.22f, startY - baseUnit * 0.34f,
-                    startX + baseUnit * 0.12f, startY - baseUnit * 0.48f + wag * 0.4f,
-                    startX + baseUnit * 0.26f, startY - baseUnit * 0.26f + wag * 0.3f
+                    startX - baseUnit * 0.26f, startY - baseUnit * 0.38f,
+                    startX + baseUnit * 0.12f, startY - baseUnit * 0.52f + wag * 0.4f,
+                    startX + baseUnit * 0.28f, startY - baseUnit * 0.28f + wag * 0.3f
                 )
                 canvas.drawPath(tailPath, paint)
             }
             DogBreed.KANGAL -> {
-                // Signature high shepherd crescent curl over the croup
+                // Pale oatmeal-cream crescent curled tail over croup
+                paint.shader = null
+                paint.color = 0xFFEADEC4.toInt()
                 paint.strokeWidth = baseUnit * 0.135f
                 tailPath.moveTo(startX, startY)
                 tailPath.cubicTo(
@@ -655,16 +779,21 @@ class RealisticDogRenderer {
                 canvas.drawPath(tailPath, paint)
             }
             DogBreed.TRICOLOR_BORDER_COLLIE -> {
-                // Flowing brush tail with white tip
-                paint.strokeWidth = baseUnit * 0.13f
-                val tipX = startX - baseUnit * 0.62f
+                // Lush feathery chocolate-mahogany brush tail with cream-white plume underneath & tip
+                paint.strokeWidth = baseUnit * 0.16f
+                val tipX = startX - baseUnit * 0.66f
                 val tipY = startY + baseUnit * 0.18f + wag
                 tailPath.moveTo(startX, startY)
-                tailPath.quadTo(startX - baseUnit * 0.34f, startY + baseUnit * 0.16f + wag * 0.4f, tipX, tipY)
+                tailPath.quadTo(startX - baseUnit * 0.36f, startY + baseUnit * 0.18f + wag * 0.4f, tipX, tipY)
                 canvas.drawPath(tailPath, paint)
                 markingPaint.shader = null
-                markingPaint.color = 0xFFF4F3EE.toInt()
-                canvas.drawCircle(tipX, tipY, baseUnit * 0.08f, markingPaint)
+                markingPaint.color = 0xFFF5F4EF.toInt()
+                markingPaint.style = Paint.Style.STROKE
+                markingPaint.strokeCap = Paint.Cap.ROUND
+                markingPaint.strokeWidth = baseUnit * 0.08f
+                canvas.drawLine(startX - baseUnit * 0.14f, startY + baseUnit * 0.09f, tipX, tipY + baseUnit * 0.05f, markingPaint)
+                markingPaint.style = Paint.Style.FILL
+                canvas.drawCircle(tipX, tipY, baseUnit * 0.085f, markingPaint)
             }
             else -> {
                 // Sleek tapered hound/lab whip tail
@@ -707,16 +836,28 @@ class RealisticDogRenderer {
         furPaint.shader = mainSh
         canvas.drawPath(path, furPaint)
 
-        // Chow fluffy neck mane or Collie white neck collar
-        if (dog.breed == DogBreed.TRICOLOR_BORDER_COLLIE) {
-            markingPaint.shader = null
-            markingPaint.color = 0xFFF4F3EE.toInt()
-            canvas.drawOval(sx + chestR * 0.18f, neckTopY + chestR * 0.05f, sx + chestR * 0.94f, sy + chestR * 0.28f, markingPaint)
-        } else if (dog.breed == DogBreed.SMOOTH_CHOW) {
-            markingPaint.shader = null
-            markingPaint.color = 0xFFE39E4E.toInt()
-            canvas.drawOval(neckTopX - chestR * 0.38f, neckTopY - chestR * 0.16f, neckTopX + chestR * 0.56f, sy + chestR * 0.20f, markingPaint)
+        // Wide neck collars / ruffs matching photographed dogs
+        when (dog.breed) {
+            DogBreed.KANGAL -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF4F2EC.toInt()
+                canvas.drawOval(sx + chestR * 0.12f, neckTopY + chestR * 0.06f, sx + chestR * 0.96f, sy + chestR * 0.26f, markingPaint)
+            }
+            DogBreed.TRICOLOR_BORDER_COLLIE -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF6F5F1.toInt()
+                canvas.drawOval(sx + chestR * 0.18f, neckTopY + chestR * 0.08f, sx + chestR * 0.94f, sy + chestR * 0.28f, markingPaint)
+            }
+            DogBreed.SMOOTH_CHOW -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFE9CFA0.toInt()
+                canvas.drawOval(neckTopX - chestR * 0.40f, neckTopY - chestR * 0.18f, neckTopX + chestR * 0.58f, sy + chestR * 0.24f, markingPaint)
+            }
+            else -> {}
         }
+
+        // Authentic collars & tags from user photos (Red collar on Black Dane, green tracker on Grey Dane, blue tag on Pit/Lab, silver tag on Chow)
+        drawCollarAndTag(canvas, dog.breed, sx, sy, neckTopX, neckTopY, chestR, baseUnit)
 
         // Head group with pitch rotation (for sniffing/digging/looking up)
         canvas.save()
@@ -728,7 +869,7 @@ class RealisticDogRenderer {
             DogBreed.GREY_GREAT_DANE, DogBreed.BLACK_GREAT_DANE -> craniumR * 1.48f
             DogBreed.KANGAL, DogBreed.BLACK_PIT_LAB -> craniumR * 1.18f
             DogBreed.TRICOLOR_BORDER_COLLIE -> craniumR * 1.24f
-            DogBreed.SMOOTH_CHOW -> craniumR * 0.88f
+            DogBreed.SMOOTH_CHOW -> craniumR * 0.90f
         }
         val muzzleDepth = when (dog.breed) {
             DogBreed.GREY_GREAT_DANE, DogBreed.BLACK_GREAT_DANE -> craniumR * 0.72f
@@ -738,7 +879,7 @@ class RealisticDogRenderer {
         }
 
         // Far ear behind cranium
-        drawEar(canvas, dog.breed, craniumR, isFar = true)
+        drawEar(canvas, dog.breed, craniumR, isFar = true, stridePhase = dog.stridePhase, action = dog.action)
 
         // Cranium dome
         canvas.drawCircle(0f, 0f, craniumR, furPaint)
@@ -762,36 +903,56 @@ class RealisticDogRenderer {
         }
         canvas.restore()
 
-        // Breed face markings (Kangal black mask / Collie white blaze & tan cheek / Grey Dane darker muzzle)
+        // Authentic face & muzzle markings matching the 6 photographed dogs
         when (dog.breed) {
+            DogBreed.GREY_GREAT_DANE -> {
+                // Warm rust-tan eyebrow pips & warm tan lower muzzle/cheek trim
+                tanMarkingPaint.shader = null
+                tanMarkingPaint.color = 0xFFC99056.toInt()
+                canvas.drawOval(craniumR * 0.24f, -craniumR * 0.48f, craniumR * 0.56f, -craniumR * 0.30f, tanMarkingPaint)
+                canvas.drawOval(craniumR * 0.26f, muzzleBaseY + muzzleDepth * 0.38f, craniumR * 0.45f + muzzleLen * 0.85f, muzzleBaseY + muzzleDepth * 0.90f, tanMarkingPaint)
+            }
             DogBreed.KANGAL -> {
+                // Charcoal eye-mask smudge with frosted pale grey-white muzzle bridge
                 maskPaint.shader = null
-                maskPaint.color = 0xFF1F1B18.toInt()
-                rect.set(craniumR * 0.36f, muzzleBaseY - muzzleDepth * 0.05f, craniumR * 0.46f + muzzleLen, muzzleBaseY + muzzleDepth * 0.90f)
-                canvas.drawRoundRect(rect, muzzleDepth * 0.35f, muzzleDepth * 0.35f, maskPaint)
+                maskPaint.color = 0xFF3A3532.toInt()
+                rect.set(craniumR * 0.28f, -craniumR * 0.38f, craniumR * 0.72f, craniumR * 0.08f)
+                canvas.drawOval(rect, maskPaint)
+                markingPaint.shader = null
+                markingPaint.color = 0xFFE8E4DC.toInt()
+                rect.set(craniumR * 0.46f, muzzleBaseY - muzzleDepth * 0.02f, craniumR * 0.45f + muzzleLen, muzzleBaseY + muzzleDepth * 0.82f)
+                canvas.drawRoundRect(rect, muzzleDepth * 0.32f, muzzleDepth * 0.32f, markingPaint)
             }
             DogBreed.TRICOLOR_BORDER_COLLIE -> {
+                // Crisp white blaze & white muzzle + warm copper-tan cheek & eyebrow point
                 markingPaint.shader = null
-                markingPaint.color = 0xFFF5F4F0.toInt()
-                canvas.drawOval(craniumR * 0.38f, muzzleBaseY + muzzleDepth * 0.12f, craniumR * 0.46f + muzzleLen, muzzleBaseY + muzzleDepth * 0.88f, markingPaint)
+                markingPaint.color = 0xFFF6F5F1.toInt()
+                canvas.drawOval(craniumR * 0.38f, muzzleBaseY + muzzleDepth * 0.05f, craniumR * 0.46f + muzzleLen, muzzleBaseY + muzzleDepth * 0.86f, markingPaint)
+                canvas.drawOval(craniumR * 0.30f, -craniumR * 0.55f, craniumR * 0.70f, -craniumR * 0.10f, markingPaint)
                 tanMarkingPaint.shader = null
                 tanMarkingPaint.color = 0xFFC57B3A.toInt()
-                canvas.drawCircle(craniumR * 0.08f, craniumR * 0.30f, craniumR * 0.32f, tanMarkingPaint)
+                canvas.drawOval(craniumR * 0.22f, -craniumR * 0.48f, craniumR * 0.54f, -craniumR * 0.30f, tanMarkingPaint)
+                canvas.drawCircle(craniumR * 0.06f, craniumR * 0.28f, craniumR * 0.30f, tanMarkingPaint)
             }
-            DogBreed.GREY_GREAT_DANE -> {
+            DogBreed.SMOOTH_CHOW -> {
+                // Unmistakable jet-black muzzle mask + dark eye rim shadows + small white chin tuft
                 maskPaint.shader = null
-                maskPaint.color = 0x66272B30
-                rect.set(craniumR * 0.44f, muzzleBaseY, craniumR * 0.45f + muzzleLen, muzzleBaseY + muzzleDepth * 0.72f)
-                canvas.drawRoundRect(rect, muzzleDepth * 0.30f, muzzleDepth * 0.30f, maskPaint)
+                maskPaint.color = 0xFF161515.toInt()
+                rect.set(craniumR * 0.32f, muzzleBaseY - muzzleDepth * 0.14f, craniumR * 0.47f + muzzleLen, muzzleBaseY + muzzleDepth * 0.90f)
+                canvas.drawRoundRect(rect, muzzleDepth * 0.38f, muzzleDepth * 0.38f, maskPaint)
+                canvas.drawCircle(craniumR * 0.40f, -craniumR * 0.18f, craniumR * 0.26f, maskPaint)
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF0EFEA.toInt()
+                canvas.drawOval(craniumR * 0.30f, craniumR * 0.50f, craniumR * 0.65f, craniumR * 0.82f, markingPaint)
             }
             else -> {}
         }
 
-        // Wet nose with specular catchlight
+        // Nose (warm liver-brown on the red Border Collie; wet glossy black on the other 5 dogs)
         val noseX = craniumR * 0.44f + muzzleLen * 0.95f
         val noseY = muzzleBaseY + muzzleDepth * 0.18f
         nosePaint.shader = null
-        nosePaint.color = 0xFF111316.toInt()
+        nosePaint.color = if (dog.breed == DogBreed.TRICOLOR_BORDER_COLLIE) 0xFF74443D.toInt() else 0xFF111316.toInt()
         canvas.drawOval(noseX - craniumR * 0.16f, noseY - craniumR * 0.12f, noseX + craniumR * 0.11f, noseY + craniumR * 0.13f, nosePaint)
         highlightPaint.shader = null
         highlightPaint.color = 0x88FFFFFF.toInt()
@@ -802,7 +963,7 @@ class RealisticDogRenderer {
             drawBone(canvas, craniumR * 0.42f + muzzleLen * 0.72f, muzzleBaseY + muzzleDepth * 0.65f, 12f, craniumR * 1.45f, 1f)
         }
 
-        // Realistic eye with iris + pupil + specular reflection
+        // Realistic eye with iris (pale blue-grey on Grey Great Dane, warm amber-brown otherwise)
         val eyeX = craniumR * 0.40f
         val eyeY = -craniumR * 0.18f
         val eyeR = craniumR * 0.17f
@@ -815,54 +976,131 @@ class RealisticDogRenderer {
             eyePaint.style = Paint.Style.FILL
         } else {
             eyePaint.shader = null
-            eyePaint.color = 0xFF5D3A1A.toInt()
+            eyePaint.color = when (dog.breed) {
+                DogBreed.GREY_GREAT_DANE -> 0xFF9AAFC2.toInt()
+                DogBreed.TRICOLOR_BORDER_COLLIE -> 0xFF7D4B24.toInt()
+                else -> 0xFF4A2E14.toInt()
+            }
             canvas.drawCircle(eyeX, eyeY, eyeR, eyePaint)
             eyePaint.color = 0xFF0E0F12.toInt()
-            canvas.drawCircle(eyeX + eyeR * 0.10f, eyeY, eyeR * 0.60f, eyePaint)
+            canvas.drawCircle(eyeX + eyeR * 0.10f, eyeY, eyeR * 0.58f, eyePaint)
             highlightPaint.color = 0xE8FFFFFF.toInt()
             canvas.drawCircle(eyeX - eyeR * 0.25f, eyeY - eyeR * 0.25f, eyeR * 0.30f, highlightPaint)
         }
 
         // Near ear in front
-        drawEar(canvas, dog.breed, craniumR, isFar = false)
+        drawEar(canvas, dog.breed, craniumR, isFar = false, stridePhase = dog.stridePhase, action = dog.action)
 
         canvas.restore()
     }
 
-    private fun drawEar(canvas: Canvas, breed: DogBreed, craniumR: Float, isFar: Boolean) {
+    private fun drawCollarAndTag(
+        canvas: Canvas,
+        breed: DogBreed,
+        sx: Float,
+        sy: Float,
+        neckTopX: Float,
+        neckTopY: Float,
+        chestR: Float,
+        baseUnit: Float
+    ) {
+        val midX = (sx + chestR * 0.46f + neckTopX) * 0.5f
+        val midY = (sy - chestR * 0.14f + neckTopY + chestR * 0.12f) * 0.5f
+        when (breed) {
+            DogBreed.BLACK_GREAT_DANE -> {
+                // Iconic crimson-red collar with metallic silver buckle loop
+                collarPaint.shader = null
+                collarPaint.color = 0xFFB82028.toInt()
+                collarPaint.style = Paint.Style.STROKE
+                collarPaint.strokeCap = Paint.Cap.ROUND
+                collarPaint.strokeWidth = max(2.2f, chestR * 0.22f)
+                canvas.drawLine(midX - chestR * 0.26f, midY - chestR * 0.16f, midX + chestR * 0.36f, midY + chestR * 0.22f, collarPaint)
+                collarPaint.style = Paint.Style.FILL
+                highlightPaint.shader = null
+                highlightPaint.color = 0xFFD4DCE4.toInt()
+                canvas.drawCircle(midX + chestR * 0.30f, midY + chestR * 0.20f, chestR * 0.11f, highlightPaint)
+            }
+            DogBreed.GREY_GREAT_DANE -> {
+                // Dark collar with small mint-green GPS tag matching patio photo
+                collarPaint.shader = null
+                collarPaint.color = 0xFF1F242B.toInt()
+                collarPaint.style = Paint.Style.STROKE
+                collarPaint.strokeWidth = max(1.8f, chestR * 0.17f)
+                canvas.drawLine(midX - chestR * 0.24f, midY - chestR * 0.14f, midX + chestR * 0.34f, midY + chestR * 0.20f, collarPaint)
+                collarPaint.style = Paint.Style.FILL
+                collarPaint.color = 0xFF5AC472.toInt()
+                canvas.drawCircle(midX + chestR * 0.28f, midY + chestR * 0.26f, chestR * 0.12f, collarPaint)
+            }
+            DogBreed.BLACK_PIT_LAB -> {
+                // Small cobalt-blue tag at front chest
+                collarPaint.shader = null
+                collarPaint.color = 0xFF3275D8.toInt()
+                canvas.drawCircle(midX + chestR * 0.32f, midY + chestR * 0.26f, chestR * 0.12f, collarPaint)
+            }
+            DogBreed.SMOOTH_CHOW -> {
+                // Small silver dog-bone/heart ID tag hanging under the chin
+                highlightPaint.shader = null
+                highlightPaint.color = 0xFFDADEE6.toInt()
+                canvas.drawCircle(midX + chestR * 0.34f, midY + chestR * 0.34f, max(2f, baseUnit * 0.045f), highlightPaint)
+            }
+            else -> {}
+        }
+    }
+
+    private fun drawEar(
+        canvas: Canvas,
+        breed: DogBreed,
+        craniumR: Float,
+        isFar: Boolean,
+        stridePhase: Float,
+        action: DogAction
+    ) {
         val dx = if (isFar) craniumR * 0.16f else -craniumR * 0.18f
         val dy = if (isFar) -craniumR * 0.62f else -craniumR * 0.56f
         earPath.reset()
         maskPaint.shader = null
         maskPaint.color = when (breed) {
-            DogBreed.KANGAL -> 0xFF231D18.toInt()
-            DogBreed.GREY_GREAT_DANE -> if (isFar) 0xFF525962.toInt() else 0xFF6B737D.toInt()
-            DogBreed.BLACK_GREAT_DANE, DogBreed.BLACK_PIT_LAB -> if (isFar) 0xFF14161A.toInt() else 0xFF24282F.toInt()
-            DogBreed.TRICOLOR_BORDER_COLLIE -> if (isFar) 0xFF121418.toInt() else 0xFF23262D.toInt()
-            DogBreed.SMOOTH_CHOW -> if (isFar) 0xFFA25A1B.toInt() else 0xFFC8792E.toInt()
+            DogBreed.KANGAL -> 0xFF28231F.toInt()
+            DogBreed.GREY_GREAT_DANE -> if (isFar) 0xFF3B3F46.toInt() else 0xFF545962.toInt()
+            DogBreed.BLACK_GREAT_DANE, DogBreed.BLACK_PIT_LAB -> if (isFar) 0xFF101216.toInt() else 0xFF20242B.toInt()
+            DogBreed.TRICOLOR_BORDER_COLLIE -> if (isFar) 0xFF4B2917.toInt() else 0xFF6B3D24.toInt()
+            DogBreed.SMOOTH_CHOW -> if (isFar) 0xFF8C6333.toInt() else 0xFFB8884A.toInt()
         }
 
         when (breed) {
             DogBreed.SMOOTH_CHOW -> {
-                // Small triangular pricked forward Chow ears
-                earPath.moveTo(dx - craniumR * 0.20f, dy + craniumR * 0.18f)
-                earPath.lineTo(dx + craniumR * 0.04f, dy - craniumR * 0.52f)
-                earPath.lineTo(dx + craniumR * 0.24f, dy + craniumR * 0.18f)
+                // Fluffy upright sable triangular ears with dark tips
+                earPath.moveTo(dx - craniumR * 0.24f, dy + craniumR * 0.18f)
+                earPath.lineTo(dx + craniumR * 0.04f, dy - craniumR * 0.56f)
+                earPath.lineTo(dx + craniumR * 0.28f, dy + craniumR * 0.18f)
                 earPath.close()
+                canvas.drawPath(earPath, maskPaint)
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF1E2C2.toInt()
+                canvas.drawCircle(dx + craniumR * 0.05f, dy + craniumR * 0.02f, craniumR * 0.12f, markingPaint)
+                return
             }
             DogBreed.TRICOLOR_BORDER_COLLIE -> {
-                // Semi-prick Collie ears with tipped fold
+                // Semi-prick mahogany ears with soft white feathering
                 earPath.moveTo(dx - craniumR * 0.22f, dy + craniumR * 0.18f)
                 earPath.lineTo(dx - craniumR * 0.04f, dy - craniumR * 0.58f)
                 earPath.lineTo(dx + craniumR * 0.34f, dy - craniumR * 0.36f)
                 earPath.lineTo(dx + craniumR * 0.22f, dy + craniumR * 0.16f)
                 earPath.close()
+                canvas.drawPath(earPath, maskPaint)
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF5F3EC.toInt()
+                canvas.drawCircle(dx + craniumR * 0.06f, dy - craniumR * 0.04f, craniumR * 0.11f, markingPaint)
+                return
             }
             DogBreed.GREY_GREAT_DANE, DogBreed.BLACK_GREAT_DANE -> {
-                // Large natural floppy Dane triangular flaps
+                // Large expressive floppy Dane ears (bounce outward slightly while running/jumping!)
+                val earBounce = if (action == DogAction.RUN || action == DogAction.JUMP) {
+                    (0.45f + 0.35f * sin(stridePhase)) * craniumR
+                } else 0f
                 earPath.moveTo(dx - craniumR * 0.20f, dy + craniumR * 0.08f)
-                earPath.lineTo(dx + craniumR * 0.22f, dy + craniumR * 0.05f)
-                earPath.lineTo(dx - craniumR * 0.05f, dy + craniumR * 1.15f)
+                earPath.lineTo(dx + craniumR * 0.24f, dy + craniumR * 0.05f)
+                earPath.lineTo(dx - craniumR * (0.06f + earBounce * 0.45f / craniumR), dy + craniumR * 1.16f - earBounce * 0.7f)
                 earPath.close()
             }
             else -> {
@@ -896,11 +1134,40 @@ class RealisticDogRenderer {
         rect.set(dog.x - curlW * 0.5f, dog.y - curlH, dog.x + curlW * 0.5f, dog.y + curlH * 0.08f)
         canvas.drawRoundRect(rect, curlH * 0.52f, curlH * 0.52f, furPaint)
 
+        // Curled sleeping collar/ruff detail
+        when (dog.breed) {
+            DogBreed.KANGAL, DogBreed.TRICOLOR_BORDER_COLLIE -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFF4F2EC.toInt()
+                canvas.drawCircle(dog.x + dog.facing * curlW * 0.16f, dog.y - curlH * 0.44f, chestR * 0.55f, markingPaint)
+            }
+            DogBreed.SMOOTH_CHOW -> {
+                markingPaint.shader = null
+                markingPaint.color = 0xFFE8CE9F.toInt()
+                canvas.drawCircle(dog.x + dog.facing * curlW * 0.16f, dog.y - curlH * 0.44f, chestR * 0.58f, markingPaint)
+            }
+            DogBreed.BLACK_GREAT_DANE -> {
+                collarPaint.shader = null
+                collarPaint.color = 0xFFB82028.toInt()
+                canvas.drawRect(dog.x + dog.facing * curlW * 0.15f - chestR * 0.1f, dog.y - curlH * 0.68f, dog.x + dog.facing * curlW * 0.15f + chestR * 0.1f, dog.y - curlH * 0.16f, collarPaint)
+            }
+            else -> {}
+        }
+
         // Curled head resting on front paws
         val headX = dog.x + dog.facing * curlW * 0.28f
         val headY = dog.y - curlH * 0.42f
         val headR = chestR * 0.68f
         canvas.drawCircle(headX, headY, headR, furPaint)
+        if (dog.breed == DogBreed.SMOOTH_CHOW) {
+            maskPaint.shader = null
+            maskPaint.color = 0xFF161515.toInt()
+            canvas.drawCircle(headX + dog.facing * headR * 0.45f, headY + headR * 0.18f, headR * 0.36f, maskPaint)
+        } else if (dog.breed == DogBreed.TRICOLOR_BORDER_COLLIE) {
+            markingPaint.shader = null
+            markingPaint.color = 0xFFF5F4F0.toInt()
+            canvas.drawCircle(headX + dog.facing * headR * 0.45f, headY + headR * 0.18f, headR * 0.34f, markingPaint)
+        }
 
         // Closed peaceful eyelid arc
         eyePaint.shader = null
@@ -923,6 +1190,7 @@ class RealisticDogRenderer {
     private fun drawBone(canvas: Canvas, x: Float, y: Float, angleDeg: Float, length: Float, alpha: Float) {
         val a = (alpha * 255f).toInt().coerceIn(0, 255)
         bonePaint.shader = null
+        bonePaint.style = Paint.Style.FILL
         bonePaint.color = Color.argb(a, 242, 234, 214)
         val half = length * 0.5f
         val knob = length * 0.14f
@@ -936,7 +1204,10 @@ class RealisticDogRenderer {
         canvas.drawCircle(half, -knob * 0.6f, knob, bonePaint)
         canvas.drawCircle(half, knob * 0.6f, knob, bonePaint)
         bonePaint.color = Color.argb((a * 0.45f).toInt().coerceIn(0, 255), 182, 166, 138)
+        bonePaint.style = Paint.Style.STROKE
+        bonePaint.strokeWidth = max(1f, length * 0.04f)
         canvas.drawLine(-half * 0.6f, knob * 0.22f, half * 0.6f, knob * 0.22f, bonePaint)
+        bonePaint.style = Paint.Style.FILL
         canvas.restore()
     }
 

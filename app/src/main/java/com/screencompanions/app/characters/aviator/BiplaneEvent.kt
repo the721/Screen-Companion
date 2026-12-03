@@ -96,46 +96,63 @@ class BiplaneTurbulenceState {
 }
 
 /**
- * Volumetric 3D-perspective Scarlet Biplane & feathered cumulus smoke renderer.
+ * Volumetric 3D-perspective 1973 Cessna 177 Cardinal RG (N2028Q) & cumulus smoke renderer.
  * Shared by both BiplaneEvent and Act 6 of PlaneBuilderStory.
  */
 class IllustratedBiplaneRenderer(
     private val rig: AceCartoonRig
 ) {
     private val fuselagePath = Path()
-    private val fuselageHighlightPath = Path()
+    private val aftCrimsonPath = Path()
+    private val pinstripePath = Path()
+    private val wingTipAccentPath = Path()
     private val tailFinPath = Path()
     private val upperWingPath = Path()
-    private val lowerWingPath = Path()
+    private val windshieldPath = Path()
+    private val frontWindowPath = Path()
+    private val rearWindowPath = Path()
+    private val spinnerPath = Path()
     private val gustPath = Path()
 
-    private val wireBracePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#3B3736")
-    }
-    private val strutWoodPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val gearStrutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#54331D")
+        color = Color.parseColor("#E8EDF4")
     }
     private val wingTopRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#E53838")
+        color = Color.parseColor("#C91229")
     }
-    private val wingUnderRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val wingUnderMetallicPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#9A161A")
+        color = Color.parseColor("#BAC3CF")
+    }
+    private val whiteFuselagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F5F7FA")
+    }
+    private val whiteBellShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#CFD8E4")
+    }
+    private val maroonStripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#7E0B1B")
     }
     private val cowlDarkLouversPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         color = Color.parseColor("#2B1918")
     }
-    private val cockpitRimLeatherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val cabinInteriorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#6B3C1F")
+        color = Color.parseColor("#382C30")
+    }
+    private val burgundySeatPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#7D1B28")
     }
     private val crimsonHubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -143,7 +160,35 @@ class IllustratedBiplaneRenderer(
     }
     private val glassWindscreenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(175, 195, 232, 248)
+        color = Color.argb(115, 188, 228, 248)
+    }
+    private val glassGlarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(165, 255, 255, 255)
+    }
+    private val antennaWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#E6ECF4")
+    }
+    private val tailNumberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+        isFakeBoldText = true
+        textSkewX = -0.20f
+        textAlign = Paint.Align.CENTER
+    }
+    private val scriptBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F5F7FA")
+        textSkewX = -0.18f
+        textAlign = Paint.Align.CENTER
+    }
+    private val propWhiteTipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(215, 248, 250, 252)
     }
     private val gustStreakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -219,91 +264,168 @@ class IllustratedBiplaneRenderer(
         blinkAmount: Float = 0f,
         turbulenceIntensity: Float = 0f,
         pilotHeadRollDeg: Float = 0f,
-        gustClockSec: Float = 0f
+        gustClockSec: Float = 0f,
+        gearExtended: Float = 0f
     ) {
         val mat = rig.materials
         mat.syncStrokeWidths(u)
-        wireBracePaint.strokeWidth = (0.88f * u).coerceAtLeast(0.75f)
-        strutWoodPaint.strokeWidth = (2.05f * u).coerceAtLeast(1.65f)
-        cowlDarkLouversPaint.strokeWidth = (1.28f * u).coerceAtLeast(1.05f)
-        gustStreakPaint.strokeWidth = (1.45f * u).coerceAtLeast(1.1f)
+        val thinInk = (mat.inkOuterPaint.strokeWidth * 0.62f).coerceAtLeast(0.8f)
+        val prevInkW = mat.inkOuterPaint.strokeWidth
+        mat.inkOuterPaint.strokeWidth = thinInk
 
+        gearStrutPaint.strokeWidth = (1.85f * u).coerceAtLeast(1.35f)
+        maroonStripePaint.strokeWidth = (0.95f * u).coerceAtLeast(0.75f)
+        cowlDarkLouversPaint.strokeWidth = (1.15f * u).coerceAtLeast(0.9f)
+        glassGlarePaint.strokeWidth = (1.4f * u).coerceAtLeast(1.0f)
+        antennaWhitePaint.strokeWidth = (0.75f * u).coerceAtLeast(0.6f)
+        propWhiteTipPaint.strokeWidth = (2.1f * u).coerceAtLeast(1.4f)
+        gustStreakPaint.strokeWidth = (1.45f * u).coerceAtLeast(1.1f)
+        tailNumberPaint.textSize = 4.6f * u
+        scriptBadgePaint.textSize = 2.0f * u
+
+        val gear = gearExtended.coerceIn(0f, 1f)
         val bankShift = sin(Rig3DMath.degToRad(bankRollDeg))
-        val upperWingOffsetY = bankShift * 2.2f * u
-        val upperWingPerspective = 1f + abs(bankShift) * 0.25f
+        val upperWingOffsetY = bankShift * 1.9f * u
+        val upperWingPerspective = 1f + abs(bankShift) * 0.24f
 
         canvas.save()
         canvas.translate(planeX, planeY)
         canvas.scale(flightDir.toFloat() * zDepthScale, zDepthScale)
         canvas.rotate(pitchDeg)
 
-        // 1. Far undercarriage strut & far wheel separated in 3D depth
-        canvas.drawLine(6f * u, 6.5f * u, 13.4f * u, 17.5f * u, strutWoodPaint)
-        mat.configureSphere(mat.velvetBlackPaint, 13.6f * u, 18.8f * u, 4.7f * u, 4.7f * u)
-        canvas.drawCircle(13.6f * u, 18.8f * u, 4.7f * u, mat.velvetBlackPaint)
-        canvas.drawCircle(13.6f * u, 18.8f * u, 4.7f * u, mat.inkOuterPaint)
-        canvas.drawCircle(13.6f * u, 18.8f * u, 2.0f * u, crimsonHubPaint)
+        // 1. Retractable Tricycle Landing Gear (shown on ground / takeoff / gear cycle; tucked flush in cruise)
+        if (gear > 0.03f) {
+            val gDrop = gear
+            // Far main wheel (peeking subtly ahead/behind in 3D depth)
+            val farWheelX = 2.2f * u
+            val farWheelY = 7.5f * u + 10.0f * u * gDrop
+            canvas.drawLine(4.5f * u, 7.0f * u, farWheelX, farWheelY, gearStrutPaint)
+            mat.configureSphere(mat.velvetBlackPaint, farWheelX, farWheelY, 3.6f * u, 3.6f * u)
+            canvas.drawCircle(farWheelX, farWheelY, 3.6f * u, mat.velvetBlackPaint)
+            canvas.drawCircle(farWheelX, farWheelY, 1.4f * u, crimsonHubPaint)
 
-        // 2. Far horizontal tailplane peeking behind fin + Swept Crimson Tail Fin
-        canvas.drawRoundRect(-40.5f * u, -2.5f * u, -28.0f * u, 0.5f * u, 1.4f * u, 1.4f * u, wingUnderRedPaint)
+            // Nose gear strut, open nose gear door, and nosewheel
+            val noseWheelX = 25.0f * u
+            val noseWheelY = 6.2f * u + 11.2f * u * gDrop
+            canvas.drawRoundRect(22.2f * u, 6.2f * u, 25.5f * u, 9.8f * u * gDrop + 3.2f * u, 0.8f * u, 0.8f * u, whiteFuselagePaint)
+            canvas.drawLine(23.8f * u, 5.8f * u, noseWheelX, noseWheelY, gearStrutPaint)
+            canvas.drawLine(23.8f * u, 5.8f * u, noseWheelX, noseWheelY, mat.inkInnerPaint)
+            mat.configureSphere(mat.velvetBlackPaint, noseWheelX, noseWheelY, 3.2f * u, 3.2f * u)
+            canvas.drawCircle(noseWheelX, noseWheelY, 3.2f * u, mat.velvetBlackPaint)
+            canvas.drawCircle(noseWheelX, noseWheelY, 3.2f * u, mat.inkOuterPaint)
+            canvas.drawCircle(noseWheelX, noseWheelY, 1.5f * u, mat.chromePaint)
+        }
+
+        // 2. Far Horizontal Stabilator + Tall Swept White Vertical Tail Fin (red cap & twin maroon stripes)
+        canvas.drawRoundRect(-41.5f * u, -0.4f * u, -30.0f * u, 1.8f * u, 0.9f * u, 0.9f * u, whiteBellShadePaint)
+
         tailFinPath.reset()
-        tailFinPath.moveTo(-34f * u, -2.2f * u)
-        tailFinPath.cubicTo(-39f * u, -9f * u, -44.5f * u, -15.8f * u, -41.5f * u, -16.8f * u)
-        tailFinPath.cubicTo(-36.5f * u, -18.2f * u, -30.5f * u, -12.5f * u, -26.5f * u, -2.5f * u)
+        tailFinPath.moveTo(-32.2f * u, -2.0f * u)
+        tailFinPath.lineTo(-42.5f * u, -21.2f * u)
+        tailFinPath.lineTo(-34.2f * u, -21.6f * u)
+        tailFinPath.cubicTo(-30.5f * u, -15.5f * u, -26.2f * u, -8.0f * u, -23.0f * u, -3.2f * u)
         tailFinPath.close()
-        mat.configureLinear(mat.scarletCylinderPaint, -35f * u, -18f * u, -35f * u, -2f * u)
-        canvas.drawPath(tailFinPath, mat.scarletCylinderPaint)
-        canvas.drawLine(-36.8f * u, -15.6f * u, -35.8f * u, -1.8f * u, mat.inkInnerPaint)
+        canvas.drawPath(tailFinPath, whiteFuselagePaint)
+
+        canvas.save()
+        canvas.clipPath(tailFinPath)
+        // Deep cherry-red fin tip cap
+        canvas.drawRect(-45f * u, -22.2f * u, -32f * u, -18.8f * u, wingTopRedPaint)
+        // Twin cherry-red tail stripes matching N2028Q photos
+        canvas.drawLine(-43f * u, -7.2f * u, -22f * u, -4.4f * u, maroonStripePaint)
+        canvas.drawLine(-43f * u, -4.8f * u, -21f * u, -2.2f * u, maroonStripePaint)
+        // Subtle rudder hinge seam
+        canvas.drawLine(-38.6f * u, -20.5f * u, -31.8f * u, -2.4f * u, mat.inkInnerPaint)
+        canvas.restore()
         canvas.drawPath(tailFinPath, mat.inkOuterPaint)
 
-        // Tail skid
-        canvas.drawLine(-37f * u, 3.2f * u, -41.5f * u, 7.5f * u, strutWoodPaint)
-
-        // 3. Sculpted Volumetric Fuselage (cylindrical scarlet lacquer shader + glossy top highlight)
+        // 3. Two-Tone 1973 Cardinal RG Fuselage (slender aft cone, sculpted cabin, rounded nose cowling)
         fuselagePath.reset()
-        fuselagePath.moveTo(-40.5f * u, -2.0f * u)
-        fuselagePath.cubicTo(-22f * u, -5.8f * u, 4f * u, -9.8f * u, 23.5f * u, -9.6f * u)
-        fuselagePath.cubicTo(30.8f * u, -9.6f * u, 32.0f * u, -4.5f * u, 32.0f * u, 0.2f * u)
-        fuselagePath.cubicTo(32.0f * u, 5.5f * u, 29.8f * u, 9.8f * u, 21.5f * u, 9.8f * u)
-        fuselagePath.cubicTo(2f * u, 9.8f * u, -22f * u, 6.4f * u, -39.8f * u, 3.4f * u)
+        fuselagePath.moveTo(-40.8f * u, -2.0f * u)
+        fuselagePath.lineTo(-22.5f * u, -4.6f * u)
+        fuselagePath.cubicTo(-15.5f * u, -9.8f * u, -9.5f * u, -15.4f * u, -3.0f * u, -15.8f * u)
+        fuselagePath.lineTo(9.2f * u, -15.6f * u)
+        fuselagePath.lineTo(19.2f * u, -7.8f * u)
+        fuselagePath.cubicTo(25.2f * u, -7.9f * u, 30.8f * u, -6.2f * u, 32.8f * u, -3.4f * u)
+        fuselagePath.lineTo(32.8f * u, 3.6f * u)
+        fuselagePath.cubicTo(30.4f * u, 6.8f * u, 21.5f * u, 9.6f * u, 8.5f * u, 10.2f * u)
+        fuselagePath.cubicTo(-2.5f * u, 10.6f * u, -12.5f * u, 7.6f * u, -40.8f * u, 2.2f * u)
         fuselagePath.close()
 
-        mat.configureLinear(mat.scarletCylinderPaint, 0f, -9.8f * u, 0f, 9.8f * u)
-        canvas.drawPath(fuselagePath, mat.scarletCylinderPaint)
+        // Crisp pearlescent white base belly & underside shading
+        canvas.drawPath(fuselagePath, whiteFuselagePaint)
+        canvas.save()
+        canvas.clipPath(fuselagePath)
+        canvas.drawRect(-42f * u, 5.8f * u, 34f * u, 12f * u, whiteBellShadePaint)
 
-        fuselageHighlightPath.reset()
-        fuselageHighlightPath.moveTo(-34f * u, -2.6f * u)
-        fuselageHighlightPath.quadTo(-8f * u, -6.8f * u, 19f * u, -7.8f * u)
-        canvas.drawPath(fuselageHighlightPath, mat.scarletSpecularPaint)
+        // Upper Cherry-Red Section + Sweeping Aft Crimson Tailcone
+        aftCrimsonPath.reset()
+        aftCrimsonPath.moveTo(-42f * u, -18f * u)
+        aftCrimsonPath.lineTo(35f * u, -18f * u)
+        aftCrimsonPath.lineTo(35f * u, -0.6f * u)
+        aftCrimsonPath.lineTo(18f * u, -0.4f * u)
+        aftCrimsonPath.lineTo(-4f * u, -0.2f * u)
+        aftCrimsonPath.cubicTo(-10.5f * u, -0.2f * u, -12.8f * u, 2.2f * u, -17.5f * u, 5.2f * u)
+        aftCrimsonPath.lineTo(-42f * u, 5.2f * u)
+        aftCrimsonPath.close()
+        mat.configureLinear(mat.scarletCylinderPaint, 0f, -15f * u, 0f, 5f * u)
+        canvas.drawPath(aftCrimsonPath, mat.scarletCylinderPaint)
 
-        // Fuselage panel seams + near horizontal tailplane
-        canvas.drawLine(-15f * u, -5.2f * u, -15f * u, 6.8f * u, mat.inkInnerPaint)
-        canvas.drawLine(9.5f * u, -8.8f * u, 9.5f * u, 8.8f * u, mat.inkInnerPaint)
+        // Signature N2028Q Multi-Pinstripe Cheatline curving downward aft behind main gear
+        for (idx in 0..2) {
+            val dy = idx * 1.45f * u
+            pinstripePath.reset()
+            pinstripePath.moveTo(33.2f * u, 0.8f * u + dy)
+            pinstripePath.lineTo(-3.5f * u, 1.4f * u + dy)
+            pinstripePath.cubicTo(-9.0f * u, 1.5f * u + dy, -11.8f * u, 4.2f * u + dy * 1.1f, -16.5f * u, 7.2f * u + dy)
+            canvas.drawPath(pinstripePath, maroonStripePaint)
+        }
+        // White curved cheatline highlight bisecting the lower aft crimson sweep
+        canvas.drawLine(-11.5f * u, 2.5f * u, -17.2f * u, 6.2f * u, gearStrutPaint)
+        canvas.restore()
+
+        // Specular highlight along top cowling
+        canvas.drawLine(20.5f * u, -6.5f * u, 30.8f * u, -4.6f * u, mat.scarletSpecularPaint)
         canvas.drawPath(fuselagePath, mat.inkOuterPaint)
 
-        mat.configureLinear(mat.scarletCylinderPaint, -34f * u, -1.2f * u, -34f * u, 2.5f * u)
-        canvas.drawRoundRect(-41.5f * u, -1.2f * u, -27.5f * u, 2.4f * u, 1.8f * u, 1.8f * u, mat.scarletCylinderPaint)
-        canvas.drawRoundRect(-41.5f * u, -1.2f * u, -27.5f * u, 2.4f * u, 1.8f * u, 1.8f * u, mat.inkOuterPaint)
+        // Low-mounted White All-Moving Horizontal Stabilator
+        canvas.drawRoundRect(-42.5f * u, 0.2f * u, -29.5f * u, 2.5f * u, 1.1f * u, 1.1f * u, whiteFuselagePaint)
+        canvas.drawRoundRect(-42.5f * u, 0.2f * u, -29.5f * u, 2.5f * u, 1.1f * u, 1.1f * u, mat.inkOuterPaint)
 
-        // Fuselage exhaust manifold pipe peeking cleanly below nose cowling
-        mat.configureLinear(mat.chromePaint, 15f * u, 8.2f * u, 15f * u, 11.4f * u)
-        canvas.drawRoundRect(8.5f * u, 8.4f * u, 21.5f * u, 11.2f * u, 1.3f * u, 1.3f * u, mat.chromePaint)
-        canvas.drawRoundRect(8.5f * u, 8.4f * u, 21.5f * u, 11.2f * u, 1.3f * u, 1.3f * u, mat.inkInnerPaint)
+        // Non-mirrored Tail Number "N2028Q" + "Cardinal RG" badge (counter-flipped if flying left!)
+        canvas.save()
+        canvas.translate(-27.0f * u, 2.8f * u)
+        if (flightDir < 0) canvas.scale(-1f, 1f)
+        canvas.drawText("N2028Q", 0f, 0f, tailNumberPaint)
+        canvas.restore()
 
-        // 4. Sculpted Radial Engine Nose Cowling + Dark Louvers + Metallic Rivets
-        mat.configureLinear(mat.scarletCylinderPaint, 26f * u, -9.4f * u, 26f * u, 9.4f * u)
-        canvas.drawRoundRect(21.8f * u, -9.4f * u, 31.8f * u, 9.4f * u, 4.4f * u, 4.4f * u, mat.scarletCylinderPaint)
-        canvas.drawLine(23.5f * u, -7.8f * u, 29.8f * u, -7.2f * u, mat.scarletSpecularPaint)
-        canvas.drawRoundRect(21.8f * u, -9.4f * u, 31.8f * u, 9.4f * u, 4.4f * u, 4.4f * u, mat.inkOuterPaint)
-        for (slot in -2..2) {
-            val ly = slot * 2.8f * u
-            canvas.drawLine(24.5f * u, ly, 29.2f * u, ly, cowlDarkLouversPaint)
+        canvas.save()
+        canvas.translate(-15.0f * u, -4.2f * u)
+        if (flightDir < 0) canvas.scale(-1f, 1f)
+        canvas.drawText("Cardinal RG", 0f, 0f, scriptBadgePaint)
+        canvas.restore()
+
+        // Exhaust pipe under cowling + cowling cooling slots
+        mat.configureLinear(mat.chromePaint, 22f * u, 6.8f * u, 22f * u, 9.6f * u)
+        canvas.drawRoundRect(18.5f * u, 6.8f * u, 25.5f * u, 9.2f * u, 1.1f * u, 1.1f * u, mat.chromePaint)
+        for (slot in -1..1) {
+            val ly = -1.8f * u + slot * 2.1f * u
+            canvas.drawLine(25.5f * u, ly, 30.5f * u, ly, cowlDarkLouversPaint)
         }
-        for (rv in -2..2) {
-            canvas.drawCircle(20.6f * u, rv * 3.1f * u, 0.58f * u, mat.chromePaint)
-        }
 
-        // 5. Pilot Ace in Open Stitched-Leather Cockpit (reacts to turbulence or salutes!)
+        // 4. Enclosed Panoramic Cabin Interior, Burgundy Seats, Pilot Ace & Tinted Glass Windows
+        // Dark interior cave + burgundy high-back Cardinal seats
+        windshieldPath.reset()
+        windshieldPath.moveTo(9.2f * u, -14.4f * u)
+        windshieldPath.lineTo(18.2f * u, -7.8f * u)
+        windshieldPath.lineTo(-12.2f * u, -7.6f * u)
+        windshieldPath.lineTo(-4.0f * u, -14.4f * u)
+        windshieldPath.close()
+        canvas.drawPath(windshieldPath, cabinInteriorPaint)
+        canvas.drawRoundRect(0.2f * u, -11.8f * u, 3.8f * u, -7.2f * u, 1.0f * u, 1.0f * u, burgundySeatPaint)
+        canvas.drawRoundRect(-7.5f * u, -11.4f * u, -4.2f * u, -7.2f * u, 1.0f * u, 1.0f * u, burgundySeatPaint)
+
+        // Pilot Ace sitting inside the front/mid cabin window
         val effectiveSalute = isSaluting && turbulenceIntensity < 0.28f
         val pilotExpression = when {
             turbulenceIntensity > 0.30f -> AceExpression.TURBULENCE_WHOA
@@ -311,13 +433,14 @@ class IllustratedBiplaneRenderer(
             else -> AceExpression.PROUD_PILOT
         }
         canvas.save()
-        canvas.translate(-2.2f * u, -6.5f * u)
-        canvas.scale(0.84f, 0.84f)
+        canvas.clipPath(windshieldPath)
+        canvas.translate(4.2f * u, -4.5f * u)
+        canvas.scale(0.66f, 0.66f)
         rig.drawVehicleBustAce(
             canvas = canvas,
             u = u,
             expression = pilotExpression,
-            earSwingDeg = 62f + earFlutterDeg,
+            earSwingDeg = 28f + earFlutterDeg * 0.45f,
             isWaving = effectiveSalute,
             waveAngleDeg = saluteWaveDeg,
             hasSteeringArm = false,
@@ -328,93 +451,98 @@ class IllustratedBiplaneRenderer(
         )
         canvas.restore()
 
-        // Leather cockpit coaming rim & tinted glass windscreen
-        mat.configureLinear(mat.leatherSpherePaint, -3f * u, -10.6f * u, -3f * u, -6.8f * u)
-        canvas.drawRoundRect(-9.8f * u, -10.6f * u, 4.2f * u, -6.8f * u, 2.2f * u, 2.2f * u, cockpitRimLeatherPaint)
-        canvas.drawRoundRect(-9.8f * u, -10.6f * u, 4.2f * u, -6.8f * u, 2.2f * u, 2.2f * u, mat.inkOuterPaint)
+        // Window Tinted Glass Overlay + Glare + Red Window Pillars & Rear Teardrop Window
+        canvas.drawPath(windshieldPath, glassWindscreenPaint)
+        canvas.drawLine(11.0f * u, -13.2f * u, 16.0f * u, -8.8f * u, glassGlarePaint)
+        // Window frames (front windshield pillar, wide door divider, rear teardrop divider)
+        canvas.drawLine(8.8f * u, -14.8f * u, 9.5f * u, -7.4f * u, wingTopRedPaint)
+        canvas.drawLine(1.5f * u, -14.8f * u, 1.2f * u, -7.4f * u, wingTopRedPaint)
+        canvas.drawPath(windshieldPath, mat.inkOuterPaint)
 
-        canvas.drawLine(4.0f * u, -9.2f * u, 7.2f * u, -13.8f * u, mat.inkOuterPaint)
-        canvas.drawLine(4.8f * u, -9.6f * u, 7.0f * u, -13.0f * u, glassWindscreenPaint)
+        // Teardrop rear side window behind the door frame
+        rearWindowPath.reset()
+        rearWindowPath.moveTo(-4.8f * u, -13.4f * u)
+        rearWindowPath.lineTo(-0.2f * u, -13.4f * u)
+        rearWindowPath.lineTo(-0.4f * u, -8.2f * u)
+        rearWindowPath.quadTo(-6.2f * u, -8.2f * u, -11.5f * u, -9.2f * u)
+        rearWindowPath.close()
+        canvas.drawPath(rearWindowPath, cabinInteriorPaint)
+        canvas.drawPath(rearWindowPath, glassWindscreenPaint)
+        canvas.drawPath(rearWindowPath, mat.inkOuterPaint)
 
-        // 6. Near Undercarriage V-Struts & Volumetric Spoked Main Wheel
-        canvas.drawLine(3.5f * u, 7.8f * u, 7.5f * u, 19.5f * u, strutWoodPaint)
-        canvas.drawLine(-5.0f * u, 7.5f * u, 7.5f * u, 19.5f * u, strutWoodPaint)
-        mat.configureSphere(mat.velvetBlackPaint, 7.5f * u, 20.5f * u, 5.5f * u, 5.5f * u)
-        canvas.drawCircle(7.5f * u, 20.5f * u, 5.5f * u, mat.velvetBlackPaint)
-        canvas.drawCircle(7.5f * u, 20.5f * u, 5.5f * u, mat.inkOuterPaint)
-        mat.configureSphere(mat.scarletSpherePaint, 7.5f * u, 20.5f * u, 2.6f * u, 2.6f * u)
-        canvas.drawCircle(7.5f * u, 20.5f * u, 2.6f * u, mat.scarletSpherePaint)
-        canvas.drawCircle(7.5f * u, 20.5f * u, 2.6f * u, mat.inkInnerPaint)
-        mat.configureLinear(mat.chromePaint, 7.5f * u, 19.6f * u, 7.5f * u, 21.4f * u)
-        canvas.drawCircle(7.5f * u, 20.5f * u, 1.0f * u, mat.chromePaint)
+        // Twin White Roof VHF Whip Antennas (matching N2028Q photo!)
+        canvas.drawLine(2.8f * u, -15.6f * u, -1.8f * u, -24.5f * u, antennaWhitePaint)
+        canvas.drawLine(-5.2f * u, -15.2f * u, -10.5f * u, -24.0f * u, antennaWhitePaint)
 
-        // 7. Swept Crimson Lower Wing with Underside Bevel & Rib Shading
-        lowerWingPath.reset()
-        lowerWingPath.moveTo(-12.5f * u, 4.2f * u)
-        lowerWingPath.lineTo(19.5f * u, 3.4f * u)
-        lowerWingPath.quadTo(22.5f * u, 6.2f * u, 18.5f * u, 9.8f * u)
-        lowerWingPath.lineTo(-13.5f * u, 9.6f * u)
-        lowerWingPath.quadTo(-15.5f * u, 7.0f * u, -12.5f * u, 4.2f * u)
-        lowerWingPath.close()
-        mat.configureLinear(mat.scarletCylinderPaint, 3f * u, 3.4f * u, 3f * u, 9.8f * u)
-        canvas.drawPath(lowerWingPath, mat.scarletCylinderPaint)
-        canvas.drawLine(-10f * u, 4.8f * u, 17.5f * u, 4.1f * u, mat.scarletSpecularPaint)
-        canvas.drawRoundRect(-12.2f * u, 7.4f * u, 18.0f * u, 9.4f * u, 1.0f * u, 1.0f * u, wingUnderRedPaint)
-        for (rib in -8..14 step 6) {
-            canvas.drawLine(rib * u, 4.2f * u, (rib - 1.2f) * u, 9.4f * u, mat.inkInnerPaint)
+        // 5. Sleek Near Trailing-Link Main Gear Strut + Wheel w/ Red Hubcap (if extended)
+        if (gear > 0.03f) {
+            val gDrop = gear
+            val wheelX = -2.8f * u
+            val wheelY = 8.4f * u + 11.4f * u * gDrop
+            canvas.drawLine(1.2f * u, 8.6f * u, wheelX, wheelY, gearStrutPaint)
+            canvas.drawLine(1.2f * u, 8.6f * u, wheelX, wheelY, mat.inkInnerPaint)
+            mat.configureSphere(mat.velvetBlackPaint, wheelX, wheelY, 4.2f * u, 4.2f * u)
+            canvas.drawCircle(wheelX, wheelY, 4.2f * u, mat.velvetBlackPaint)
+            canvas.drawCircle(wheelX, wheelY, 4.2f * u, mat.inkOuterPaint)
+            canvas.drawCircle(wheelX, wheelY, 2.1f * u, mat.chromePaint)
+            canvas.drawCircle(wheelX, wheelY, 1.0f * u, crimsonHubPaint)
         }
-        canvas.drawPath(lowerWingPath, mat.inkOuterPaint)
 
-        // 8. Far & Near Interplane N-Struts + Cross-Rigging Wires
-        val topLeftY = -18.5f * u + upperWingOffsetY
-        val topRightY = -19.2f * u + upperWingOffsetY
-        canvas.drawLine(-7.5f * u, topLeftY, 12.5f * u, 4.2f * u, wireBracePaint)
-        canvas.drawLine(13.5f * u, topRightY, -6.5f * u, 4.2f * u, wireBracePaint)
-        canvas.drawLine(-7.5f * u, topLeftY, -6.5f * u, 4.5f * u, strutWoodPaint)
-        canvas.drawLine(13.5f * u, topRightY, 12.5f * u, 4.2f * u, strutWoodPaint)
-        canvas.drawLine(-1.5f * u, -18.0f * u + upperWingOffsetY, -2.5f * u, -8.5f * u, strutWoodPaint)
-        canvas.drawLine(6.8f * u, -18.5f * u + upperWingOffsetY, 5.5f * u, -8.8f * u, strutWoodPaint)
-
-        // 9. Swept Parasol Upper Wing (3D banking perspective + beveled trailing edge!)
-        val wTopY = (-21.5f - 2.6f * (upperWingPerspective - 1f)) * u + upperWingOffsetY
-        val wBotY = (-16.2f + 2.4f * (upperWingPerspective - 1f)) * u + upperWingOffsetY
+        // 6. Signature Cantilever High Wing (NO Struts! Seamless flush mount on roof, cherry red top & white wingtip stripe)
+        val wTopY = (-20.4f - 2.2f * (upperWingPerspective - 1f)) * u + upperWingOffsetY
+        val wBotY = (-15.0f + 1.8f * (upperWingPerspective - 1f)) * u + upperWingOffsetY
         upperWingPath.reset()
-        upperWingPath.moveTo(-16.5f * u, wTopY)
-        upperWingPath.cubicTo(-2f * u, wTopY - 3.3f * u, 12f * u, wTopY - 4.1f * u, 24.5f * u, wTopY - 2.3f * u)
-        upperWingPath.quadTo(27.5f * u, (wTopY + wBotY) * 0.5f, 22.8f * u, wBotY - 1.3f * u)
-        upperWingPath.cubicTo(10f * u, wBotY - 2.6f * u, -3f * u, wBotY - 1.8f * u, -15.5f * u, wBotY)
-        upperWingPath.quadTo(-19.0f * u, (wTopY + wBotY) * 0.5f, -16.5f * u, wTopY)
+        upperWingPath.moveTo(-18.5f * u, wTopY + 1.4f * u)
+        upperWingPath.cubicTo(-8f * u, wTopY - 2.2f * u, 7f * u, wTopY - 2.6f * u, 16.5f * u, wTopY - 0.6f * u)
+        upperWingPath.quadTo(20.5f * u, (wTopY + wBotY) * 0.5f, 15.8f * u, wBotY)
+        upperWingPath.cubicTo(6f * u, wBotY - 0.8f * u, -7f * u, wBotY + 0.2f * u, -17.5f * u, wBotY + 0.8f * u)
+        upperWingPath.quadTo(-21.2f * u, (wTopY + wBotY) * 0.5f, -18.5f * u, wTopY + 1.4f * u)
         upperWingPath.close()
 
         canvas.drawPath(upperWingPath, wingTopRedPaint)
-        canvas.drawLine(-13f * u, wTopY + 0.6f * u, 22f * u, wTopY - 1.6f * u, mat.scarletSpecularPaint)
-        canvas.drawLine(-14f * u, wBotY - 0.6f * u, 21f * u, wBotY - 1.9f * u, wingUnderRedPaint)
-        for (rib in -12..18 step 6) {
-            canvas.drawLine(rib * u, wTopY - 1.9f * u, (rib - 1.4f) * u, wBotY - 1.4f * u, mat.inkInnerPaint)
-        }
+        // Metallic silver-grey wing underside bevel + cherry leading-edge highlight
+        canvas.drawLine(-15.5f * u, wBotY - 0.2f * u, 15.0f * u, wBotY - 0.5f * u, wingUnderMetallicPaint)
+        canvas.drawLine(-14.0f * u, wTopY + 0.4f * u, 15.0f * u, wTopY - 0.7f * u, mat.scarletSpecularPaint)
+        // White wingtip teardrop stripe visible on outer wingtip in N2028Q photo
+        wingTipAccentPath.reset()
+        wingTipAccentPath.moveTo(-18.2f * u, wTopY + 1.2f * u)
+        wingTipAccentPath.quadTo(-20.8f * u, (wTopY + wBotY) * 0.5f, -17.2f * u, wBotY + 0.5f * u)
+        wingTipAccentPath.quadTo(-15.5f * u, (wTopY + wBotY) * 0.5f, -18.2f * u, wTopY + 1.2f * u)
+        wingTipAccentPath.close()
+        canvas.drawPath(wingTipAccentPath, whiteFuselagePaint)
         canvas.drawPath(upperWingPath, mat.inkOuterPaint)
 
-        // 10. Feathered 360° Spinning Propeller Motion-Blur Disc + Double Motion Arcs + Chrome Spinner
-        val propCx = 33.2f * u
+        // 7. 2-Blade Black Propeller with White Tips + Pointed Cherry-Red Conical Spinner
+        val propCx = 33.4f * u
         mat.drawRadialGlow(
             canvas = canvas,
             cx = propCx,
-            cy = 0f,
-            radiusX = 6.6f * u,
-            radiusY = 19.2f * u,
+            cy = 0.1f * u,
+            radiusX = 5.4f * u,
+            radiusY = 17.5f * u,
             paint = mat.propDiscPaint,
-            alpha = 225
+            alpha = 215
         )
-        canvas.drawOval(propCx - 5.5f * u, -17.8f * u, propCx + 5.5f * u, 17.8f * u, mat.propRingPaint)
-        canvas.drawArc(propCx - 5.2f * u, -17.2f * u, propCx + 5.2f * u, 17.2f * u, propAngleDeg, 42f, true, mat.propSweepPaint)
-        canvas.drawArc(propCx - 5.2f * u, -17.2f * u, propCx + 5.2f * u, 17.2f * u, (propAngleDeg + 180f) % 360f, 42f, true, mat.propSweepPaint)
-        canvas.drawArc(propCx - 4.4f * u, -14.8f * u, propCx + 4.4f * u, 14.8f * u, (propAngleDeg + 20f) % 360f, 54f, false, mat.glintWhitePaint)
-        canvas.drawArc(propCx - 4.4f * u, -14.8f * u, propCx + 4.4f * u, 14.8f * u, (propAngleDeg + 200f) % 360f, 54f, false, mat.glintWhitePaint)
-        mat.configureLinear(mat.chromePaint, propCx - 0.6f * u, -2.6f * u, propCx - 0.6f * u, 2.6f * u)
-        canvas.drawCircle(propCx - 0.6f * u, 0f, 2.6f * u, mat.chromePaint)
-        canvas.drawCircle(propCx - 0.6f * u, 0f, 2.6f * u, mat.inkOuterPaint)
+        canvas.drawOval(propCx - 4.6f * u, -16.4f * u, propCx + 4.6f * u, 16.4f * u, mat.propRingPaint)
+        canvas.drawArc(propCx - 4.4f * u, -15.8f * u, propCx + 4.4f * u, 15.8f * u, propAngleDeg, 36f, true, mat.propSweepPaint)
+        canvas.drawArc(propCx - 4.4f * u, -15.8f * u, propCx + 4.4f * u, 15.8f * u, (propAngleDeg + 180f) % 360f, 36f, true, mat.propSweepPaint)
+        // Crisp white tip markings on the 2-blade prop
+        canvas.drawArc(propCx - 4.3f * u, -15.5f * u, propCx + 4.3f * u, 15.5f * u, (propAngleDeg + 4f) % 360f, 28f, false, propWhiteTipPaint)
+        canvas.drawArc(propCx - 4.3f * u, -15.5f * u, propCx + 4.3f * u, 15.5f * u, (propAngleDeg + 184f) % 360f, 28f, false, propWhiteTipPaint)
 
-        // 11. Animated Wind-Shear Turbulence Gust Streaks when phone moves!
+        // Pointed Cherry-Red Conical Propeller Spinner
+        spinnerPath.reset()
+        spinnerPath.moveTo(32.5f * u, -3.8f * u)
+        spinnerPath.quadTo(36.2f * u, -2.0f * u, 38.4f * u, 0.1f * u)
+        spinnerPath.quadTo(36.2f * u, 2.2f * u, 32.5f * u, 4.0f * u)
+        spinnerPath.close()
+        canvas.drawPath(spinnerPath, wingTopRedPaint)
+        canvas.drawLine(33.2f * u, -2.0f * u, 37.2f * u, -0.3f * u, mat.scarletSpecularPaint)
+        canvas.drawPath(spinnerPath, mat.inkOuterPaint)
+
+        mat.inkOuterPaint.strokeWidth = prevInkW
+
+        // 8. Animated Wind-Shear Turbulence Gust Streaks when phone moves!
         if (turbulenceIntensity > 0.16f) {
             gustStreakPaint.alpha = (turbulenceIntensity * 175f).toInt().coerceIn(0, 210)
             val streakLen = (16f + turbulenceIntensity * 18f) * u
@@ -689,8 +817,6 @@ class BiplaneEvent(
             }
         }
 
-        cockpitScarf.draw(canvas, density = d, scale = scale, baseHalfWidthDp = 2.7f)
-
         val screenFrac = (planeX / metrics.widthPx.coerceAtLeast(1).toFloat())
         val isSaluting = screenFrac in 0.30f..0.70f
         val earFlutter = sin(elapsedSec * (19f + turbulence.intensity * 16f)) * (9f + turbulence.intensity * 16f)
@@ -713,7 +839,8 @@ class BiplaneEvent(
             blinkAmount = currentBlink,
             turbulenceIntensity = turbulence.intensity,
             pilotHeadRollDeg = turbulence.headRollDeg,
-            gustClockSec = turbulence.gustClock
+            gustClockSec = turbulence.gustClock,
+            gearExtended = 0f
         )
     }
 
