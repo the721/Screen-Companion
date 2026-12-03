@@ -7,7 +7,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -66,8 +65,8 @@ class SpringScalar(initialValue: Float = 0f) {
  */
 object Rig3DMath {
 
-    private const val DEG_TO_RAD = (PI / 180.0).toFloat()
-    private const val RAD_TO_DEG = (180.0 / PI).toFloat()
+    private const val DEG_TO_RAD = 0.017453292f
+    private const val RAD_TO_DEG = 57.29578f
 
     fun degToRad(deg: Float): Float = deg * DEG_TO_RAD
 
