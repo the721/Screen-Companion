@@ -45,6 +45,11 @@ object CompanionRuntimeBus {
     private val _characterScale = MutableStateFlow(1.0f)
     val characterScale: StateFlow<Float> = _characterScale.asStateFlow()
 
+    // Former 150% scale is the new 100% baseline
+    const val BASE_SIZE_MULTIPLIER = 1.5f
+    val effectiveCharacterScale: Float
+        get() = _characterScale.value * BASE_SIZE_MULTIPLIER
+
     private val _activityEnergy = MutableStateFlow(1.0f)
     val activityEnergy: StateFlow<Float> = _activityEnergy.asStateFlow()
 
@@ -56,9 +61,18 @@ object CompanionRuntimeBus {
     private val _latestCommand = MutableStateFlow<StageCommandEnvelope?>(null)
     val latestCommand: StateFlow<StageCommandEnvelope?> = _latestCommand.asStateFlow()
 
-    // Active only while Ace's biplane is flying so hardware motion sensors stay off otherwise
+    // Multi-source motion/tilt sensor demand so hardware sensors stay off unless needed by an active scene
+    private val activeMotionSources = LinkedHashSet<String>()
     private val _isPlaneAirborne = MutableStateFlow(false)
     val isPlaneAirborne: StateFlow<Boolean> = _isPlaneAirborne.asStateFlow()
+    private val _motionSensorsNeeded = MutableStateFlow(false)
+    val motionSensorsNeeded: StateFlow<Boolean> = _motionSensorsNeeded.asStateFlow()
+
+    // Haptic thud feedback stream for glass collisions / rope catches
+    private val _hapticPulse = MutableStateFlow(0L)
+    val hapticPulse: StateFlow<Long> = _hapticPulse.asStateFlow()
+    @Volatile var lastHapticStrength: Float = 0.7f
+        private set
 
     @Volatile var motionTurbulenceIntensity: Float = 0f
         private set
@@ -68,11 +82,29 @@ object CompanionRuntimeBus {
         private set
     @Volatile var motionRollImpulse: Float = 0f
         private set
+    @Volatile var linearAccelX: Float = 0f
+        private set
+    @Volatile var linearAccelY: Float = 0f
+        private set
+    @Volatile var linearAccelZ: Float = 0f
+        private set
+    @Volatile var phoneTiltX: Float = 0f
+        private set
+    @Volatile var phoneTiltY: Float = 0f
+        private set
+    @Volatile var phoneTiltZ: Float = 1f
+        private set
     @Volatile var motionLastUpdateMs: Long = 0L
         private set
 
     fun setServiceConnected(connected: Boolean) {
         _serviceConnected.value = connected
+    }
+
+    fun ensureCharacterEnabled(id: String) {
+        if (id !in _enabledCharacterIds.value) {
+            _enabledCharacterIds.value = _enabledCharacterIds.value + id
+        }
     }
 
     fun setManualPaused(paused: Boolean) {
@@ -128,21 +160,51 @@ object CompanionRuntimeBus {
 
     fun setPlaneAirborne(airborne: Boolean) {
         _isPlaneAirborne.value = airborne
-        if (!airborne) {
+        setMotionSensorDemand("biplane", airborne)
+    }
+
+    fun setMotionSensorDemand(sourceKey: String, needed: Boolean) {
+        val anyNeeded = synchronized(activeMotionSources) {
+            if (needed) {
+                activeMotionSources.add(sourceKey)
+            } else {
+                activeMotionSources.remove(sourceKey)
+            }
+            activeMotionSources.isNotEmpty()
+        }
+        _motionSensorsNeeded.value = anyNeeded
+        if (!anyNeeded) {
             clearMotionTurbulence()
         }
+    }
+
+    fun triggerHapticThud(strength: Float = 0.75f) {
+        lastHapticStrength = strength.coerceIn(0.15f, 1.0f)
+        _hapticPulse.value = _hapticPulse.value + 1L
+    }
+
+    fun updatePhoneTilt(tiltX: Float, tiltY: Float, tiltZ: Float) {
+        phoneTiltX = tiltX.coerceIn(-1f, 1f)
+        phoneTiltY = tiltY.coerceIn(-1f, 1f)
+        phoneTiltZ = tiltZ.coerceIn(-1f, 1f)
     }
 
     fun updateMotionTurbulence(
         intensity: Float,
         impulseX: Float,
         impulseY: Float,
-        rollImpulse: Float
+        rollImpulse: Float,
+        linX: Float = 0f,
+        linY: Float = 0f,
+        linZ: Float = 0f
     ) {
         motionTurbulenceIntensity = intensity.coerceIn(0f, 1f)
         motionImpulseX = impulseX.coerceIn(-1f, 1f)
         motionImpulseY = impulseY.coerceIn(-1f, 1f)
         motionRollImpulse = rollImpulse.coerceIn(-1f, 1f)
+        linearAccelX = linX
+        linearAccelY = linY
+        linearAccelZ = linZ
         motionLastUpdateMs = SystemClock.uptimeMillis()
     }
 
@@ -151,6 +213,12 @@ object CompanionRuntimeBus {
         motionImpulseX = 0f
         motionImpulseY = 0f
         motionRollImpulse = 0f
+        linearAccelX = 0f
+        linearAccelY = 0f
+        linearAccelZ = 0f
+        phoneTiltX = 0f
+        phoneTiltY = 0f
+        phoneTiltZ = 1f
         motionLastUpdateMs = 0L
     }
 }

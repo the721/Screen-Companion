@@ -22,7 +22,8 @@ class DeviceMotionMonitor(context: Context) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val linearAccelSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
-    private val rawAccelFallbackSensor: Sensor? = if (linearAccelSensor == null) {
+    private val gravitySensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+    private val rawAccelFallbackSensor: Sensor? = if (linearAccelSensor == null || gravitySensor == null) {
         sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     } else {
         null
@@ -66,6 +67,11 @@ class DeviceMotionMonitor(context: Context) : SensorEventListener {
         if (accelTarget != null) {
             registeredAny = sm.registerListener(this, accelTarget, SensorManager.SENSOR_DELAY_GAME) || registeredAny
         }
+        if (gravitySensor != null) {
+            registeredAny = sm.registerListener(this, gravitySensor, SensorManager.SENSOR_DELAY_GAME) || registeredAny
+        } else if (rawAccelFallbackSensor != null && rawAccelFallbackSensor != accelTarget) {
+            registeredAny = sm.registerListener(this, rawAccelFallbackSensor, SensorManager.SENSOR_DELAY_GAME) || registeredAny
+        }
         if (gyroSensor != null) {
             registeredAny = sm.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME) || registeredAny
         }
@@ -104,6 +110,16 @@ class DeviceMotionMonitor(context: Context) : SensorEventListener {
         if (event == null || !isRegistered) return
 
         when (event.sensor.type) {
+            Sensor.TYPE_GRAVITY -> {
+                val gx = event.values[0]
+                val gy = event.values[1]
+                val gz = event.values[2]
+                CompanionRuntimeBus.updatePhoneTilt(
+                    tiltX = gx / 9.81f,
+                    tiltY = gy / 9.81f,
+                    tiltZ = gz / 9.81f
+                )
+            }
             Sensor.TYPE_LINEAR_ACCELERATION -> {
                 linX = event.values[0]
                 linY = event.values[1]
@@ -125,11 +141,20 @@ class DeviceMotionMonitor(context: Context) : SensorEventListener {
                     gyEst = GRAVITY_ALPHA * gyEst + (1f - GRAVITY_ALPHA) * ay
                     gzEst = GRAVITY_ALPHA * gzEst + (1f - GRAVITY_ALPHA) * az
                 }
-                linX = ax - gxEst
-                linY = ay - gyEst
-                linZ = az - gzEst
-                val mag = sqrt((linX * linX + linY * linY + linZ * linZ).toDouble()).toFloat()
-                linNorm = ((mag - LINEAR_DEADZONE) / 4.8f).coerceIn(0f, 1f)
+                if (gravitySensor == null) {
+                    CompanionRuntimeBus.updatePhoneTilt(
+                        tiltX = gxEst / 9.81f,
+                        tiltY = gyEst / 9.81f,
+                        tiltZ = gzEst / 9.81f
+                    )
+                }
+                if (linearAccelSensor == null) {
+                    linX = ax - gxEst
+                    linY = ay - gyEst
+                    linZ = az - gzEst
+                    val mag = sqrt((linX * linX + linY * linY + linZ * linZ).toDouble()).toFloat()
+                    linNorm = ((mag - LINEAR_DEADZONE) / 4.8f).coerceIn(0f, 1f)
+                }
             }
             Sensor.TYPE_GYROSCOPE -> {
                 rotX = event.values[0]
@@ -163,7 +188,10 @@ class DeviceMotionMonitor(context: Context) : SensorEventListener {
             intensity = if (envelopeIntensity < 0.02f) 0f else envelopeIntensity,
             impulseX = impulseX,
             impulseY = impulseY,
-            rollImpulse = rollImpulse
+            rollImpulse = rollImpulse,
+            linX = linX,
+            linY = linY,
+            linZ = linZ
         )
     }
 

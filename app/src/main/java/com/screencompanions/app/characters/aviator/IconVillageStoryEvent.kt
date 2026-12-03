@@ -477,7 +477,7 @@ class IconVillageStoryEvent(
         if (isPausedHidden) return true
 
         val d = metrics.density.coerceAtLeast(1f)
-        activeScale = CompanionRuntimeBus.characterScale.value
+        activeScale = CompanionRuntimeBus.effectiveCharacterScale
         val u = d * activeScale
         floorY = metrics.floorY
 
@@ -507,13 +507,8 @@ class IconVillageStoryEvent(
             }
         }
 
-        // 1. Update debris & floor dust particles
+        // 1. Update any residual particle effects (treehouse remains intact when icons shift)
         updateDebrisAndDust(dt, d, u)
-
-        // 2. Track live Home Screen icons for swipe-to-collapse physics (only when actively on Home Screen!)
-        if (CompanionRuntimeBus.visibilityState.value == VisibilityState.ACTIVE_HOME && !aceIsFalling && !pendingReplanAfterFall) {
-            checkLiveIconIntegrity(dt, metrics, d, u)
-        }
 
         // 3. Handle collapse-fall & recovery if an icon beneath Ace was swiped away!
         if (aceIsFalling) {

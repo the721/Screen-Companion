@@ -39,6 +39,7 @@ class CampfireStoryEvent(
 
     private val scarf = ScarfPhysics(nodeCount = 7)
     private val pose = AcePose3D()
+    private val realisticFire = RealisticFireRenderer()
 
     private val bodyYawSpring = SpringScalar(74f)
     private val headYawSpring = SpringScalar(74f)
@@ -220,6 +221,7 @@ class CampfireStoryEvent(
 
     fun reset() {
         scarf.reset()
+        realisticFire.reset()
         bodyYawSpring.snap(74f)
         headYawSpring.snap(74f)
         headPitchSpring.snap(0f)
@@ -329,13 +331,14 @@ class CampfireStoryEvent(
 
     override fun update(dt: Float, metrics: ScreenMetrics): Boolean {
         val d = metrics.density.coerceAtLeast(1f)
-        activeScale = CompanionRuntimeBus.characterScale.value
+        activeScale = CompanionRuntimeBus.effectiveCharacterScale
         val u = d * activeScale
 
         recomputeAnchors(metrics, d, u)
 
         phaseElapsedSec += dt
         totalElapsedSec += dt
+        realisticFire.update(dt, max(flameIntensity, emberGlow * 0.45f))
         isWalking = false
         holdingFlint = false
         flintSparkAlpha = 0f
@@ -1105,87 +1108,17 @@ class CampfireStoryEvent(
             }
         }
 
-        // 3-Layer flickering flames
-        if (flameIntensity > 0.04f) {
-            val s = flameIntensity
-            val t = totalElapsedSec
-            val mainSway = sin(t * 9.5f) * 2.8f * u * s
-            val sideSway = cos(t * 12.2f) * 1.8f * u * s
-            val hMain = (22.0f + sin(t * 14.5f) * 3.4f) * u * s
-
-            flameOuterPath.reset()
-            flameOuterPath.moveTo(fireX - 9.8f * u * s, floorY - 3.6f * u)
-            flameOuterPath.cubicTo(
-                fireX - 12.0f * u * s, floorY - hMain * 0.45f,
-                fireX - 7.5f * u * s + sideSway, floorY - hMain * 0.82f,
-                fireX - 4.2f * u * s, floorY - hMain * 0.58f
-            )
-            flameOuterPath.cubicTo(
-                fireX - 3.5f * u * s, floorY - hMain * 0.88f,
-                fireX + mainSway, floorY - 4.2f * u - hMain,
-                fireX + 3.8f * u * s, floorY - hMain * 0.62f
-            )
-            flameOuterPath.cubicTo(
-                fireX + 7.2f * u * s - sideSway, floorY - hMain * 0.80f,
-                fireX + 11.8f * u * s, floorY - hMain * 0.42f,
-                fireX + 9.6f * u * s, floorY - 3.6f * u
-            )
-            flameOuterPath.close()
-            canvas.drawPath(flameOuterPath, flameRedOrangePaint)
-            canvas.drawPath(flameOuterPath, mat.inkOuterPaint)
-
-            flameMidPath.reset()
-            flameMidPath.moveTo(fireX - 6.6f * u * s, floorY - 3.6f * u)
-            flameMidPath.quadTo(
-                fireX - 7.2f * u * s, floorY - hMain * 0.52f,
-                fireX + mainSway * 0.7f, floorY - 3.8f * u - hMain * 0.78f
-            )
-            flameMidPath.quadTo(
-                fireX + 7.2f * u * s, floorY - hMain * 0.52f,
-                fireX + 6.6f * u * s, floorY - 3.6f * u
-            )
-            flameMidPath.close()
-            canvas.drawPath(flameMidPath, flameTangerinePaint)
-
-            flameCorePath.reset()
-            flameCorePath.moveTo(fireX - 3.8f * u * s, floorY - 3.6f * u)
-            flameCorePath.quadTo(
-                fireX - 4.0f * u * s, floorY - hMain * 0.36f,
-                fireX + mainSway * 0.4f, floorY - 3.6f * u - hMain * 0.50f
-            )
-            flameCorePath.quadTo(
-                fireX + 4.0f * u * s, floorY - hMain * 0.36f,
-                fireX + 3.8f * u * s, floorY - 3.6f * u
-            )
-            flameCorePath.close()
-            canvas.drawPath(flameCorePath, flameGoldCorePaint)
-            canvas.drawOval(fireX - 2.2f * u * s, floorY - 9.0f * u * s, fireX + 2.2f * u * s, floorY - 3.8f * u, flameWhiteHotPaint)
-
-            // Haloed drifting embers
-            for (e in 0..3) {
-                val cycle = ((t * 1.15f + e * 0.25f) % 1f)
-                val ex = fireX + sin(t * 5.2f + e * 1.9f) * 6.2f * u
-                val ey = floorY - 11f * u - cycle * 30f * u * s
-                val er = (1.6f * (1f - cycle)).coerceAtLeast(0.45f) * u * s
-                mat.drawRadialGlow(canvas, ex, ey, er * 2.4f, er * 2.4f, mat.fireGlowPaint, (140f * (1f - cycle) * s).toInt())
-                canvas.drawCircle(ex, ey, er, flameGoldCorePaint)
-            }
-        }
-
-        // Wispy smoke curls rising from kindling or burned-out coals
-        if (smokeIntensity > 0.04f) {
-            smokeWispPaint.strokeWidth = (1.8f * u).coerceAtLeast(1.4f)
-            smokeWispPaint.alpha = (smokeIntensity * 145f).toInt().coerceIn(0, 180)
-            for (wIdx in 0..1) {
-                val phaseOffset = (totalElapsedSec * 0.55f + wIdx * 0.5f) % 1f
-                val baseY = floorY - 7f * u - phaseOffset * 26f * u
-                val sx = fireX + (wIdx - 0.5f) * 5f * u + sin(totalElapsedSec * 2.6f + wIdx * 2f) * 3.5f * u
-                smokePath.reset()
-                smokePath.moveTo(sx, baseY)
-                smokePath.quadTo(sx - 4f * u, baseY - 6f * u, sx + 2.5f * u, baseY - 12f * u)
-                canvas.drawPath(smokePath, smokeWispPaint)
-            }
-        }
+        // Photorealistic procedural campfire flames, embers & heat-haze smoke!
+        realisticFire.drawFire(
+            canvas = canvas,
+            cx = fireX,
+            baseY = floorY - 2.6f * u,
+            u = u,
+            flameIntensity = flameIntensity,
+            emberGlow = emberGlow,
+            smokeIntensity = smokeIntensity,
+            clockSec = totalElapsedSec
+        )
 
         // Marshmallow skewer during Phase 3
         if (roastingMarshmallow) {

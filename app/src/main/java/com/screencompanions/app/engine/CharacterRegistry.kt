@@ -10,9 +10,8 @@ object CharacterRegistry {
      */
     val availablePacks: List<CharacterPack> by lazy {
         listOf(
-            AviatorCharacterPack()
-            // Example for Character #2:
-            // com.screencompanions.app.characters.template.TemplateCharacterPack()
+            AviatorCharacterPack(),
+            com.screencompanions.app.characters.dogpack.DogPackCharacterPack()
         )
     }
 

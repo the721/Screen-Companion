@@ -48,6 +48,9 @@ private class AviatorVisualController : CharacterVisualController {
     private var storyController: PlaneBuilderStory? = null
     private var campfireStoryController: CampfireStoryEvent? = null
     private var iconVillageController: IconVillageStoryEvent? = null
+    private var winterIceClimbController: WinterIceClimbStoryEvent? = null
+    private var wildernessMountainController: WildernessMountainStoryEvent? = null
+    private var crackRepairController: CrackRepairScaffoldEvent? = null
 
     override val specialEvent: SpecialEventController = biplane
     override val convertibleEvent: SpecialEventController = convertible
@@ -71,6 +74,27 @@ private class AviatorVisualController : CharacterVisualController {
                 iconVillageController = IconVillageStoryEvent(rig)
             }
             return iconVillageController
+        }
+    override val winterIceClimbEvent: SpecialEventController?
+        get() {
+            if (winterIceClimbController == null) {
+                winterIceClimbController = WinterIceClimbStoryEvent(rig)
+            }
+            return winterIceClimbController
+        }
+    override val wildernessMountainEvent: SpecialEventController?
+        get() {
+            if (wildernessMountainController == null) {
+                wildernessMountainController = WildernessMountainStoryEvent(rig)
+            }
+            return wildernessMountainController
+        }
+    override val crackRepairScaffoldEvent: SpecialEventController?
+        get() {
+            if (crackRepairController == null) {
+                crackRepairController = CrackRepairScaffoldEvent(rig)
+            }
+            return crackRepairController
         }
 
     // Spring-driven continuous 3D orientation & squash-stretch
@@ -96,6 +120,9 @@ private class AviatorVisualController : CharacterVisualController {
         convertible.reset()
         storyController?.reset()
         campfireStoryController?.reset()
+        winterIceClimbController?.reset()
+        wildernessMountainController?.reset()
+        crackRepairController?.reset()
         if (iconVillageController?.isPausedForResume() != true) {
             iconVillageController?.reset()
         }
@@ -118,7 +145,10 @@ private class AviatorVisualController : CharacterVisualController {
             snapshot.state == CompanionState.CONVERTIBLE_EVENT ||
             snapshot.state == CompanionState.PLANE_STORY_EVENT ||
             snapshot.state == CompanionState.CAMPFIRE_STORY_EVENT ||
-            snapshot.state == CompanionState.ICON_VILLAGE_STORY_EVENT
+            snapshot.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
+            snapshot.state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
+            snapshot.state == CompanionState.WILDERNESS_MOUNTAIN_EVENT ||
+            snapshot.state == CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT
         ) {
             return
         }
@@ -288,8 +318,8 @@ private class AviatorVisualController : CharacterVisualController {
             }
         }
 
-        val bodyYaw = bodyYawSpring.stepAngleDeg(targetBodyYaw, dt, omega = 10.5f, damping = 0.90f)
-        val headYaw = headYawSpring.stepAngleDeg(targetHeadYaw, dt, omega = 13.5f, damping = 0.88f)
+        val bodyYaw = bodyYawSpring.stepAngleDeg(targetBodyYaw, dt, omega = 7.8f, damping = 0.94f)
+        val headYaw = headYawSpring.stepAngleDeg(targetHeadYaw, dt, omega = 9.2f, damping = 0.92f)
         val headPitch = headPitchSpring.step(targetHeadPitch, dt, omega = 12f, damping = 0.9f)
         val headRoll = headRollSpring.step(targetHeadRoll, dt, omega = 12f, damping = 0.9f)
         val torsoLean = torsoLeanSpring.step(targetLean, dt, omega = 11f, damping = 0.9f)

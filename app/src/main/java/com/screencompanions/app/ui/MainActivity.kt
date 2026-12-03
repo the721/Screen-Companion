@@ -206,7 +206,14 @@ private fun HangarControlScreen(
 
             FlightDeckTriggersCard(
                 enabled = serviceConnected && settings.enabledCharacterIds.isNotEmpty(),
-                onTrigger = onLaunchCommandOnHome
+                serviceConnected = serviceConnected,
+                onTrigger = { cmd, label ->
+                    if (cmd is StageCommand.TriggerDogPackAll) {
+                        CompanionRuntimeBus.ensureCharacterEnabled("realistic_dog_pack")
+                        scope.launch { preferences.toggleCharacterEnabled("realistic_dog_pack", true) }
+                    }
+                    onLaunchCommandOnHome(cmd, label)
+                }
             )
 
             BehaviorTuningCard(
@@ -344,14 +351,14 @@ private fun LivePreview3DCard(characterScale: Float) {
                     )
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val previewScale = (characterScale * 1.45f).coerceIn(1.1f, 2.4f)
+                    val previewScale = (characterScale * 1.45f * CompanionRuntimeBus.BASE_SIZE_MULTIPLIER).coerceIn(1.3f, 3.0f)
                     val u = density * previewScale
                     val cx = size.width * 0.5f
                     val groundY = size.height * 0.84f
 
                     val t = animTimeSec
-                    val bodyYaw = sin(t * 0.78f) * 124f
-                    val headYaw = sin(t * 0.78f) * 112f
+                    val bodyYaw = sin(t * 0.62f) * 124f
+                    val headYaw = sin(t * 0.62f) * 112f
                     val blinkPhase = t % 3.8f
                     val blink = if (blinkPhase < 0.14f) sin((blinkPhase / 0.14f) * Math.PI.toFloat()) else 0f
                     val waveWindow = (t % 7.5f) in 1.2f..3.6f && kotlin.math.abs(bodyYaw) < 70f
@@ -508,6 +515,7 @@ private fun OverlayStatusCard(
 @Composable
 private fun FlightDeckTriggersCard(
     enabled: Boolean,
+    serviceConnected: Boolean,
     onTrigger: (StageCommand, String) -> Unit
 ) {
     Card(
@@ -544,6 +552,38 @@ private fun FlightDeckTriggersCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("★ Build Icon Treehouse & Rope Bridges (5–10m)")
+            }
+
+            Button(
+                onClick = { onTrigger(StageCommand.TriggerWinterIceClimb(), "Winter Snow & Ice Wall Climb") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("★ Winter Snowfall, Tent & Ice Wall Climb")
+            }
+
+            Button(
+                onClick = { onTrigger(StageCommand.TriggerWildernessMountain(), "Wilderness Hike & Mountain Climb") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("★ Wilderness Meadow Hike & Mountain Climb")
+            }
+
+            Button(
+                onClick = { onTrigger(StageCommand.TriggerCrackRepairScaffold(), "Crack Repair Scaffold") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("★ Crack Repair Hanging Scaffold (Shake Sensitive)")
+            }
+
+            FilledTonalButton(
+                onClick = { onTrigger(StageCommand.TriggerDogPackAll(), "Realistic 6-Dog Pack") },
+                enabled = serviceConnected,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("🐾 Summon All 6 Dogs (Realistic Dog Pack)")
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

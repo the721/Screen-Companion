@@ -80,7 +80,10 @@ class CharacterActor(
             state == CompanionState.CONVERTIBLE_EVENT ||
             state == CompanionState.PLANE_STORY_EVENT ||
             state == CompanionState.CAMPFIRE_STORY_EVENT ||
-            state == CompanionState.ICON_VILLAGE_STORY_EVENT
+            state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
+            state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
+            state == CompanionState.WILDERNESS_MOUNTAIN_EVENT ||
+            state == CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT
     }
 
     private fun controllerForState(s: CompanionState?): SpecialEventController? {
@@ -90,6 +93,9 @@ class CharacterActor(
             CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
             CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
             CompanionState.ICON_VILLAGE_STORY_EVENT -> controller.iconVillageStoryEvent
+            CompanionState.WINTER_ICE_CLIMB_EVENT -> controller.winterIceClimbEvent
+            CompanionState.WILDERNESS_MOUNTAIN_EVENT -> controller.wildernessMountainEvent
+            CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT -> controller.crackRepairScaffoldEvent
             else -> null
         }
     }
@@ -200,6 +206,16 @@ class CharacterActor(
         scale: Float,
         intervalSeconds: Int
     ) {
+        if (controller.handleCustomCommand(command, world.metrics, scale)) {
+            pausedSpecialState = null
+            hasCompletedExit = false
+            transitionTo(CompanionState.IDLE, durationSec = 900f)
+            return
+        }
+        if (pack.manifest.usesAutonomousControllerLoop) {
+            return
+        }
+
         pausedSpecialState = null
         controller.iconVillageStoryEvent?.forceReset()
         hasCompletedExit = false
@@ -237,6 +253,16 @@ class CharacterActor(
             is StageCommand.TriggerIconVillageStory -> {
                 launchMajorScene(MajorSceneType.ICON_VILLAGE_STORY, world, scale)
             }
+            is StageCommand.TriggerWinterIceClimb -> {
+                launchMajorScene(MajorSceneType.WINTER_ICE_CLIMB, world, scale)
+            }
+            is StageCommand.TriggerWildernessMountain -> {
+                launchMajorScene(MajorSceneType.WILDERNESS_MOUNTAIN, world, scale)
+            }
+            is StageCommand.TriggerCrackRepairScaffold -> {
+                launchMajorScene(MajorSceneType.CRACK_REPAIR_SCAFFOLD, world, scale)
+            }
+            is StageCommand.TriggerDogPackAll -> Unit
             is StageCommand.ClimbIconWithLadder -> {
                 launchMajorScene(MajorSceneType.LADDER_SHORTCUT, world, scale)
             }
@@ -267,6 +293,17 @@ class CharacterActor(
     ) {
         val d = world.metrics.density.coerceAtLeast(1f)
 
+        if (pack.manifest.usesAutonomousControllerLoop) {
+            stateTimeSec += dt
+            if (state == CompanionState.EXITING) {
+                hasCompletedExit = true
+                onHiddenReset()
+                return
+            }
+            controller.update(dt, snapshot(d, scale), world.metrics, scale)
+            return
+        }
+
         if (hasCompletedExit && state != CompanionState.EXITING && pausedSpecialState == null) {
             resetForWakeEntrance(world, scale)
         } else if (state != CompanionState.EXITING &&
@@ -275,6 +312,9 @@ class CharacterActor(
             state != CompanionState.PLANE_STORY_EVENT &&
             state != CompanionState.CAMPFIRE_STORY_EVENT &&
             state != CompanionState.ICON_VILLAGE_STORY_EVENT &&
+            state != CompanionState.WINTER_ICE_CLIMB_EVENT &&
+            state != CompanionState.WILDERNESS_MOUNTAIN_EVENT &&
+            state != CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT &&
             isOutOfBounds(world)
         ) {
             resetForWakeEntrance(world, scale)
@@ -330,7 +370,10 @@ class CharacterActor(
             CompanionState.CONVERTIBLE_EVENT,
             CompanionState.PLANE_STORY_EVENT,
             CompanionState.CAMPFIRE_STORY_EVENT,
-            CompanionState.ICON_VILLAGE_STORY_EVENT -> updateSpecialControllerEvent(dt, world, scale)
+            CompanionState.ICON_VILLAGE_STORY_EVENT,
+            CompanionState.WINTER_ICE_CLIMB_EVENT,
+            CompanionState.WILDERNESS_MOUNTAIN_EVENT,
+            CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT -> updateSpecialControllerEvent(dt, world, scale)
             CompanionState.EXITING -> updateExiting(dt, world, scale)
         }
 
@@ -362,6 +405,18 @@ class CharacterActor(
                     controller.iconVillageStoryEvent?.draw(canvas, world.metrics, scale)
                     return
                 }
+                CompanionState.WINTER_ICE_CLIMB_EVENT -> {
+                    controller.winterIceClimbEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                CompanionState.WILDERNESS_MOUNTAIN_EVENT -> {
+                    controller.wildernessMountainEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT -> {
+                    controller.crackRepairScaffoldEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
                 else -> Unit
             }
         }
@@ -375,11 +430,14 @@ class CharacterActor(
     }
 
     private fun pickNextNonRepeatingScene(world: PhysicsWorld): MajorSceneType {
-        val candidates = ArrayList<MajorSceneType>(10)
+        val candidates = ArrayList<MajorSceneType>(14)
         if (pack.manifest.supportsSpecialEvent) {
             if (controller.specialEvent != null) candidates.add(MajorSceneType.RED_BIPLANE)
             if (controller.convertibleEvent != null) candidates.add(MajorSceneType.RED_CONVERTIBLE)
             if (controller.planeStoryEvent != null) candidates.add(MajorSceneType.PLANE_BUILDER_STORY)
+            if (controller.winterIceClimbEvent != null) candidates.add(MajorSceneType.WINTER_ICE_CLIMB)
+            if (controller.wildernessMountainEvent != null) candidates.add(MajorSceneType.WILDERNESS_MOUNTAIN)
+            if (controller.crackRepairScaffoldEvent != null) candidates.add(MajorSceneType.CRACK_REPAIR_SCAFFOLD)
         }
         if (world.elevatedLedges.isNotEmpty()) {
             candidates.add(MajorSceneType.LADDER_SHORTCUT)
@@ -430,6 +488,27 @@ class CharacterActor(
             MajorSceneType.ICON_VILLAGE_STORY -> beginSpecialControllerSequence(
                 targetState = CompanionState.ICON_VILLAGE_STORY_EVENT,
                 ctrl = controller.iconVillageStoryEvent,
+                runOffFirst = false,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.WINTER_ICE_CLIMB -> beginSpecialControllerSequence(
+                targetState = CompanionState.WINTER_ICE_CLIMB_EVENT,
+                ctrl = controller.winterIceClimbEvent,
+                runOffFirst = false,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.WILDERNESS_MOUNTAIN -> beginSpecialControllerSequence(
+                targetState = CompanionState.WILDERNESS_MOUNTAIN_EVENT,
+                ctrl = controller.wildernessMountainEvent,
+                runOffFirst = false,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.CRACK_REPAIR_SCAFFOLD -> beginSpecialControllerSequence(
+                targetState = CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT,
+                ctrl = controller.crackRepairScaffoldEvent,
                 runOffFirst = false,
                 world = world,
                 scale = scale
@@ -577,6 +656,9 @@ class CharacterActor(
             CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
             CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
             CompanionState.ICON_VILLAGE_STORY_EVENT -> controller.iconVillageStoryEvent
+            CompanionState.WINTER_ICE_CLIMB_EVENT -> controller.winterIceClimbEvent
+            CompanionState.WILDERNESS_MOUNTAIN_EVENT -> controller.wildernessMountainEvent
+            CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT -> controller.crackRepairScaffoldEvent
             else -> null
         }
         if (activeCtrl == null) {

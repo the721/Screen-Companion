@@ -2,9 +2,13 @@ package com.screencompanions.app.engine
 
 import android.content.Context
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Choreographer
 import android.view.View
 import com.screencompanions.app.model.ScreenMetrics
@@ -29,7 +33,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     private val motionMonitor = DeviceMotionMonitor(context)
 
     private var currentVisibility: VisibilityState = VisibilityState.PAUSED_LOCKED
-    private var planeAirborne: Boolean = false
+    private var motionSensorsActive: Boolean = false
     private var isLoopRunning: Boolean = false
     private var lastFrameTimeNanos: Long = 0L
     private var lastFrameUptimeMs: Long = 0L
@@ -37,6 +41,9 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     private var characterScale: Float = 1.0f
     private var activityEnergy: Float = 1.0f
     private var animationIntervalSeconds: Int = 180
+
+    private val effectiveScale: Float
+        get() = characterScale * CompanionRuntimeBus.BASE_SIZE_MULTIPLIER
 
     private var pendingCommandEnvelope: StageCommandEnvelope? = null
     private var pendingCommandReceivedMs: Long = 0L
@@ -72,14 +79,17 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         currentVisibility = newState
 
         for (actor in activeActors.values) {
-            actor.onVisibilityChanged(newState, world, characterScale)
+            actor.onVisibilityChanged(newState, world, effectiveScale)
         }
 
         if (newState.shouldRender) {
             for (actor in activeActors.values) {
                 val isSpecialScene = actor.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
                     actor.state == CompanionState.PLANE_STORY_EVENT ||
-                    actor.state == CompanionState.CAMPFIRE_STORY_EVENT
+                    actor.state == CompanionState.CAMPFIRE_STORY_EVENT ||
+                    actor.state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
+                    actor.state == CompanionState.WILDERNESS_MOUNTAIN_EVENT ||
+                    actor.state == CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT
                 if (!isSpecialScene &&
                     (!wasRendering ||
                         actor.isOffScreenExited() ||
@@ -90,7 +100,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                         actor.state == CompanionState.EXITING ||
                         actor.isOutOfBounds(world)
                     ) {
-                        actor.resetForWakeEntrance(world, characterScale)
+                        actor.resetForWakeEntrance(world, effectiveScale)
                     }
                 }
             }
@@ -136,7 +146,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             actor.update(
                 dt = dt,
                 world = world,
-                scale = characterScale,
+                scale = effectiveScale,
                 activityEnergy = activityEnergy,
                 animationIntervalSeconds = animationIntervalSeconds
             )
@@ -165,7 +175,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             return
         }
         for (actor in activeActors.values) {
-            actor.draw(canvas, world, characterScale)
+            actor.draw(canvas, world, effectiveScale)
         }
     }
 
@@ -186,7 +196,23 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     }
 
     private fun syncMotionSensor() {
-        motionMonitor.setActive(currentVisibility.shouldRender && planeAirborne && activeActors.isNotEmpty())
+        motionMonitor.setActive(currentVisibility.shouldRender && motionSensorsActive && activeActors.isNotEmpty())
+    }
+
+    private fun triggerStageHaptic() {
+        if (!currentVisibility.shouldRender) return
+        val strength = CompanionRuntimeBus.lastHapticStrength.coerceIn(0.15f, 1.0f)
+        val amp = (strength * 255f).toInt().coerceIn(32, 255)
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.vibrate(VibrationEffect.createOneShot(28L, amp))
+        }
     }
 
     private fun observeRuntimeStreams() {
@@ -223,9 +249,19 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         }
 
         stageScope.launch {
-            CompanionRuntimeBus.isPlaneAirborne.collectLatest { airborne ->
-                planeAirborne = airborne
+            CompanionRuntimeBus.motionSensorsNeeded.collectLatest { needed ->
+                motionSensorsActive = needed
                 syncMotionSensor()
+            }
+        }
+
+        stageScope.launch {
+            var lastPulse = 0L
+            CompanionRuntimeBus.hapticPulse.collectLatest { pulse ->
+                if (pulse > 0L && pulse != lastPulse) {
+                    lastPulse = pulse
+                    triggerStageHaptic()
+                }
             }
         }
 
@@ -249,9 +285,13 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
         if (cmd.requireHomeScreen) {
             val homeReady = currentVisibility == VisibilityState.ACTIVE_HOME
-            val needsIcons = cmd is StageCommand.ClimbIconWithLadder || cmd is StageCommand.TriggerIconVillageStory
+            val needsIcons = cmd is StageCommand.ClimbIconWithLadder ||
+                cmd is StageCommand.TriggerIconVillageStory ||
+                cmd is StageCommand.TriggerWinterIceClimb
             val iconsReady = !needsIcons || world.elevatedLedges.isNotEmpty()
-            if ((!homeReady || !iconsReady) && elapsedMs < 1300L) {
+            val needsDogPack = cmd is StageCommand.TriggerDogPackAll
+            val dogPackReady = !needsDogPack || activeActors.containsKey("realistic_dog_pack")
+            if ((!homeReady || !iconsReady || !dogPackReady) && elapsedMs < 1300L) {
                 return
             }
         }
@@ -264,7 +304,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             actor.executeStageCommand(
                 command = cmd,
                 world = world,
-                scale = characterScale,
+                scale = effectiveScale,
                 intervalSeconds = animationIntervalSeconds
             )
         }
@@ -287,7 +327,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                     initialX = world.metrics.widthPx * 0.35f,
                     initialY = world.floorLedge.topY
                 )
-                actor.resetForWakeEntrance(world, characterScale)
+                actor.resetForWakeEntrance(world, effectiveScale)
                 activeActors[id] = actor
             }
         }

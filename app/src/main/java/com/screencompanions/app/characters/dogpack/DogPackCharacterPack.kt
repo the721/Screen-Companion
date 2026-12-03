@@ -1,0 +1,763 @@
+package com.screencompanions.app.characters.dogpack
+
+import android.graphics.Canvas
+import com.screencompanions.app.engine.ActorSnapshot
+import com.screencompanions.app.engine.CharacterManifest
+import com.screencompanions.app.engine.CharacterPack
+import com.screencompanions.app.engine.CharacterVisualController
+import com.screencompanions.app.model.ScreenMetrics
+import com.screencompanions.app.model.StageCommand
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+class DogPackCharacterPack : CharacterPack {
+
+    override val manifest: CharacterManifest = CharacterManifest(
+        id = "realistic_dog_pack",
+        displayName = "Realistic Dog Pack",
+        subtitle = "6 realistic breeds: Great Danes, Kangal, Pit/Lab, Collie & Chow",
+        supportsSpecialEvent = false,
+        usesAutonomousControllerLoop = true
+    )
+
+    override fun createController(): CharacterVisualController = DogPackVisualController()
+}
+
+private enum class DogMission {
+    ROAM,
+    CHASE_MATE,
+    JUMP_PLAY,
+    FETCH_BED_EXIT,
+    DRAG_BED_IN,
+    SLEEP_ON_BED,
+    DIG_HOLE,
+    CHEW_BONE,
+    CHOW_MARK_BUTTON,
+    LEAVE_SCREEN
+}
+
+private class DogAgent(
+    val breed: DogBreed,
+    val index: Int
+) {
+    val render = DogRenderState().apply {
+        this.breed = this@DogAgent.breed
+    }
+    var active: Boolean = false
+    var mission: DogMission = DogMission.ROAM
+    var missionTimer: Float = 0f
+    var targetX: Float = 0f
+    var vy: Float = 0f
+    var onGround: Boolean = true
+    var vx: Float = 0f
+    var chaseMateIndex: Int = -1
+    var holeIndex: Int = -1
+    var buttonSlot: Int = 0
+    var entrySide: Float = -1f
+    var clodCooldown: Float = 0f
+    var nextBlinkIn: Float = 2.0f + index * 0.6f
+    var blinkTimer: Float = 0f
+}
+
+class DogPackVisualController : CharacterVisualController {
+
+    private val renderer = RealisticDogRenderer()
+    private val agents = Array(6) { idx -> DogAgent(DogBreed.values()[idx], idx) }
+    private val bed = DogBedProp()
+    private val holes = Array(3) { DirtHoleProp() }
+    private val clods = Array(20) { DirtClodParticle() }
+    private val peeMarks = Array(3) { slot -> PeeMarkProp(slot) }
+
+    private var initialized = false
+    private var rosterTimer = 0f
+    private var allPackShowcaseTimer = 0f
+    private var bedCooldown = 5f
+    private var lastBaseUnit = 42f
+    private var lastFloorY = 1800f
+
+    override fun onHiddenReset() {
+        initialized = false
+        bed.active = false
+        bed.inPosition = false
+        for (h in holes) {
+            h.active = false
+        }
+        for (c in clods) {
+            c.active = false
+        }
+        for (p in peeMarks) {
+            p.active = false
+        }
+        for (a in agents) {
+            a.active = false
+        }
+        allPackShowcaseTimer = 0f
+    }
+
+    override fun handleCustomCommand(
+        command: StageCommand,
+        metrics: ScreenMetrics,
+        scale: Float
+    ): Boolean {
+        if (command !is StageCommand.TriggerDogPackAll) return false
+        summonAllSixDogs(metrics)
+        return true
+    }
+
+    override fun update(
+        dt: Float,
+        snapshot: ActorSnapshot,
+        metrics: ScreenMetrics,
+        scale: Float
+    ) {
+        val w = metrics.widthPx.toFloat().coerceAtLeast(360f)
+        val floorY = metrics.floorY.toFloat().coerceAtLeast(metrics.heightPx * 0.72f)
+        lastFloorY = floorY
+        lastBaseUnit = (metrics.density * 32f * scale).coerceIn(24f, 64f)
+
+        if (!initialized) {
+            initializePack(w, floorY)
+            initialized = true
+        }
+
+        val clampedDt = dt.coerceIn(0f, 0.05f)
+        if (allPackShowcaseTimer > 0f) {
+            allPackShowcaseTimer = max(0f, allPackShowcaseTimer - clampedDt)
+        }
+        if (bedCooldown > 0f) {
+            bedCooldown = max(0f, bedCooldown - clampedDt)
+        }
+
+        managePackRoster(clampedDt, w, floorY)
+        updateProps(clampedDt, w, floorY)
+
+        for (i in agents.indices) {
+            val dog = agents[i]
+            if (!dog.active) continue
+            updateDog(dog, clampedDt, w, floorY)
+        }
+    }
+
+    override fun draw(canvas: Canvas, snapshot: ActorSnapshot, scale: Float, density: Float) {
+        val unit = lastBaseUnit
+
+        // Ground props first: pee marks at 3 bottom controls, dug holes, plush bed
+        for (i in peeMarks.indices) {
+            renderer.drawPeeMark(canvas, peeMarks[i], unit)
+        }
+        for (i in holes.indices) {
+            renderer.drawDirtHole(canvas, holes[i], clods, unit)
+        }
+        renderer.drawDogBed(canvas, bed, unit)
+
+        // Draw active dogs back-to-front slightly by breed height so shorter dogs aren't hidden behind Danes
+        drawDogsByOrder(canvas, unit)
+    }
+
+    private fun drawDogsByOrder(canvas: Canvas, unit: Float) {
+        // Tallest (GREY_GREAT_DANE, idx 0) in back, down to CHOW (idx 5) in front
+        for (i in agents.indices) {
+            val dog = agents[i]
+            if (dog.active) {
+                renderer.drawDog(canvas, dog.render, unit)
+            }
+        }
+    }
+
+    private fun initializePack(w: Float, floorY: Float) {
+        // Start with 3 random-ish breeds (always a lively dynamic mix, rest can join dynamically)
+        val initialCount = Random.nextInt(2, 5)
+        var activated = 0
+        val startOffset = Random.nextInt(agents.size)
+        for (k in agents.indices) {
+            val idx = (startOffset + k) % agents.size
+            if (activated < initialCount) {
+                spawnDogAtEdge(agents[idx], w, floorY, side = if (idx % 2 == 0) -1f else 1f)
+                activated++
+            }
+        }
+        rosterTimer = 7f
+    }
+
+    private fun summonAllSixDogs(metrics: ScreenMetrics) {
+        val w = metrics.widthPx.toFloat().coerceAtLeast(360f)
+        val floorY = metrics.floorY.toFloat().coerceAtLeast(metrics.heightPx * 0.72f)
+        initialized = true
+        allPackShowcaseTimer = 24f
+
+        for (i in agents.indices) {
+            val dog = agents[i]
+            if (!dog.active || dog.mission == DogMission.LEAVE_SCREEN) {
+                spawnDogAtEdge(dog, w, floorY, side = if (i % 2 == 0) -1f else 1f)
+            }
+            dog.render.y = floorY
+            dog.onGround = true
+            // Give distinct fun showcase roles immediately
+            when (dog.breed) {
+                DogBreed.BLACK_GREAT_DANE -> {
+                    if (!bed.active) {
+                        assignFetchBedMission(dog, w)
+                    } else {
+                        assignRoamMission(dog, w, runFast = true)
+                    }
+                }
+                DogBreed.SMOOTH_CHOW -> assignChowMarkMission(dog, w)
+                DogBreed.BLACK_PIT_LAB -> assignDigMission(dog, w, floorY)
+                else -> assignRoamMission(dog, w, runFast = true)
+            }
+        }
+    }
+
+    private fun spawnDogAtEdge(dog: DogAgent, w: Float, floorY: Float, side: Float) {
+        val margin = lastBaseUnit * 2.4f
+        dog.active = true
+        dog.entrySide = side
+        dog.render.x = if (side < 0f) -margin else w + margin
+        dog.render.y = floorY
+        dog.render.groundY = floorY
+        dog.render.facing = -side
+        dog.render.action = DogAction.RUN
+        dog.render.hasBoneInMouth = false
+        dog.onGround = true
+        dog.vy = 0f
+        dog.targetX = w * (0.18f + (dog.index * 0.13f) + Random.nextFloat() * 0.08f).coerceIn(0.12f, 0.88f)
+        dog.mission = DogMission.ROAM
+        dog.missionTimer = 3.5f + Random.nextFloat() * 3.0f
+    }
+
+    private fun managePackRoster(dt: Float, w: Float, floorY: Float) {
+        rosterTimer -= dt
+        if (rosterTimer > 0f) return
+        rosterTimer = 5.5f + Random.nextFloat() * 5.0f
+
+        if (allPackShowcaseTimer > 0f) return
+
+        var activeCount = 0
+        for (a in agents) if (a.active) activeCount++
+
+        val roll = Random.nextFloat()
+        if (activeCount < 2 || (activeCount < 6 && roll < 0.62f)) {
+            // Invite 1..2 off-screen dogs to join the pack on screen
+            val offIdx = pickRandomOffscreenIndex()
+            if (offIdx >= 0) {
+                spawnDogAtEdge(agents[offIdx], w, floorY, side = if (Random.nextBoolean()) -1f else 1f)
+            }
+        } else if (activeCount > 1 && roll > 0.72f) {
+            // Let a roaming dog casually wander off-screen so combinations vary
+            for (i in agents.indices) {
+                val d = agents[(i + Random.nextInt(6)) % 6]
+                if (d.active && d.mission == DogMission.ROAM && d.onGround) {
+                    d.mission = DogMission.LEAVE_SCREEN
+                    val exitLeft = d.render.x < w * 0.5f
+                    d.targetX = if (exitLeft) -lastBaseUnit * 3.2f else w + lastBaseUnit * 3.2f
+                    d.missionTimer = 8f
+                    break
+                }
+            }
+        }
+    }
+
+    private fun pickRandomOffscreenIndex(): Int {
+        val start = Random.nextInt(agents.size)
+        for (k in agents.indices) {
+            val idx = (start + k) % agents.size
+            if (!agents[idx].active) return idx
+        }
+        return -1
+    }
+
+    private fun updateProps(dt: Float, w: Float, floorY: Float) {
+        // Bed ground sync
+        if (bed.active) {
+            bed.y = floorY
+        }
+
+        // Update dirt clods
+        val gravity = lastBaseUnit * 22f
+        for (i in clods.indices) {
+            val c = clods[i]
+            if (!c.active) continue
+            c.age += dt
+            if (c.age >= c.maxAge) {
+                c.active = false
+                continue
+            }
+            c.vy += gravity * dt
+            c.x += c.vx * dt
+            c.y += c.vy * dt
+            if (c.y > floorY) {
+                c.y = floorY
+                c.vx *= 0.4f
+                c.vy = 0f
+            }
+        }
+
+        // Fade old un-chewed holes after resting a while
+        for (h in holes) {
+            if (!h.active) continue
+            h.y = floorY
+            h.idleTimer += dt
+            if (h.idleTimer > 22f) {
+                h.alpha = max(0f, h.alpha - dt * 0.35f)
+                if (h.alpha <= 0.01f) {
+                    h.active = false
+                }
+            }
+        }
+
+        // Gradually evaporate old pee marks
+        for (p in peeMarks) {
+            if (!p.active) continue
+            p.y = floorY
+            p.alpha = max(0f, p.alpha - dt * 0.042f)
+            if (p.alpha <= 0.01f) {
+                p.active = false
+            }
+        }
+    }
+
+    private fun updateDog(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
+        dog.render.groundY = floorY
+        dog.render.breathPhase += dt * 3.4f
+        dog.render.tailPhase += dt * (if (dog.render.action == DogAction.PLAY_BOW || dog.render.action == DogAction.RUN) 15f else 6.8f)
+
+        // Natural blinking
+        dog.nextBlinkIn -= dt
+        if (dog.nextBlinkIn <= 0f) {
+            dog.blinkTimer = 0.14f
+            dog.nextBlinkIn = 2.4f + Random.nextFloat() * 3.4f
+        }
+        if (dog.blinkTimer > 0f) {
+            dog.blinkTimer = max(0f, dog.blinkTimer - dt)
+            dog.render.blinkAmount = sin((dog.blinkTimer / 0.14f) * 3.14159f)
+        } else {
+            dog.render.blinkAmount = 0f
+        }
+
+        // Vertical jump physics
+        if (!dog.onGround) {
+            val grav = lastBaseUnit * 24f
+            dog.vy += grav * dt
+            dog.render.y += dog.vy * dt
+            dog.render.bodyPitchDeg = (-dog.vy / (lastBaseUnit * 11f) * 18f).coerceIn(-22f, 22f)
+            if (dog.render.y >= floorY) {
+                dog.render.y = floorY
+                dog.vy = 0f
+                dog.onGround = true
+                dog.render.bodyPitchDeg = 0f
+            }
+        } else {
+            dog.render.y = floorY
+            dog.render.bodyPitchDeg = 0f
+        }
+
+        dog.missionTimer -= dt
+
+        when (dog.mission) {
+            DogMission.ROAM -> updateRoam(dog, dt, w, floorY)
+            DogMission.CHASE_MATE -> updateChaseMate(dog, dt, w)
+            DogMission.JUMP_PLAY -> updateJumpPlay(dog, dt, w)
+            DogMission.FETCH_BED_EXIT -> updateFetchBedExit(dog, dt, w)
+            DogMission.DRAG_BED_IN -> updateDragBedIn(dog, dt, floorY)
+            DogMission.SLEEP_ON_BED -> updateSleepOnBed(dog, dt, w)
+            DogMission.DIG_HOLE -> updateDigHole(dog, dt, w, floorY)
+            DogMission.CHEW_BONE -> updateChewBone(dog, dt, w)
+            DogMission.CHOW_MARK_BUTTON -> updateChowMark(dog, dt, w, floorY)
+            DogMission.LEAVE_SCREEN -> updateLeaveScreen(dog, dt, w)
+        }
+    }
+
+    private fun updateRoam(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
+        val dist = dog.targetX - dog.render.x
+        val walkSpeed = lastBaseUnit * 2.5f * (1f + 0.12f * (dog.breed.heightScale - 1f))
+        val runSpeed = walkSpeed * 1.95f
+        val wantRun = abs(dist) > w * 0.24f || !dog.onGround
+        val speed = if (wantRun) runSpeed else walkSpeed
+
+        if (abs(dist) > lastBaseUnit * 0.35f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * speed * dt
+            dog.render.action = if (!dog.onGround) DogAction.JUMP else if (wantRun) DogAction.RUN else DogAction.WALK
+            dog.render.stridePhase += dt * (if (wantRun) 13.5f else 7.2f)
+            dog.render.jawOpen = if (wantRun) 0.45f else 0.14f
+            dog.render.headPitchDeg = 0f
+        } else {
+            dog.render.action = DogAction.IDLE
+            dog.render.jawOpen = 0.15f
+            dog.render.headPitchDeg = sin(dog.render.breathPhase * 0.5f) * 4f
+            if (dog.missionTimer <= 0f) {
+                pickNextMission(dog, w, floorY)
+            }
+        }
+        if (dog.missionTimer < -4f) {
+            pickNextMission(dog, w, floorY)
+        }
+    }
+
+    private fun updateChaseMate(dog: DogAgent, dt: Float, w: Float) {
+        val mate = agents.getOrNull(dog.chaseMateIndex)
+        if (mate == null || !mate.active || mate.mission == DogMission.SLEEP_ON_BED || dog.missionTimer <= 0f) {
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        val desiredX = mate.render.x - mate.render.facing * lastBaseUnit * 1.8f
+        val dist = desiredX - dog.render.x
+        val speed = lastBaseUnit * 5.2f
+        if (abs(dist) > lastBaseUnit * 0.65f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * speed * dt
+            dog.render.action = if (dog.onGround) DogAction.RUN else DogAction.JUMP
+            dog.render.stridePhase += dt * 15f
+            dog.render.jawOpen = 0.58f
+            // Hop playfully mid-chase!
+            if (dog.onGround && abs(dist) in (lastBaseUnit * 1.4f)..(lastBaseUnit * 3.0f) && Random.nextFloat() < 0.03f) {
+                dog.onGround = false
+                dog.vy = -lastBaseUnit * 7.8f
+            }
+        } else {
+            // Play bow next to friend!
+            dog.render.facing = if (mate.render.x >= dog.render.x) 1f else -1f
+            dog.render.action = DogAction.PLAY_BOW
+            dog.render.headPitchDeg = -14f
+            dog.render.jawOpen = 0.62f
+        }
+    }
+
+    private fun updateJumpPlay(dog: DogAgent, dt: Float, w: Float) {
+        val dir = if (dog.targetX >= dog.render.x) 1f else -1f
+        dog.render.facing = dir
+        dog.render.x += dir * lastBaseUnit * 4.4f * dt
+        dog.render.action = if (dog.onGround) DogAction.RUN else DogAction.JUMP
+        dog.render.stridePhase += dt * 14f
+        if (dog.onGround && Random.nextFloat() < 0.09f) {
+            dog.onGround = false
+            dog.vy = -lastBaseUnit * (7.5f + Random.nextFloat() * 2.2f)
+        }
+        if (dog.missionTimer <= 0f && dog.onGround) {
+            assignRoamMission(dog, w, runFast = false)
+        }
+    }
+
+    private fun updateFetchBedExit(dog: DogAgent, dt: Float, w: Float) {
+        val edgeX = if (dog.entrySide < 0f) -lastBaseUnit * 2.4f else w + lastBaseUnit * 2.4f
+        val dist = edgeX - dog.render.x
+        val dir = if (dist > 0f) 1f else -1f
+        dog.render.facing = dir
+        dog.render.x += dir * lastBaseUnit * 3.6f * dt
+        dog.render.action = DogAction.WALK
+        dog.render.stridePhase += dt * 8.5f
+
+        if (abs(dist) < lastBaseUnit * 0.45f) {
+            // Turn around dragging the plush bed onto screen!
+            bed.active = true
+            bed.inPosition = false
+            bed.targetX = w * (0.28f + Random.nextFloat() * 0.44f)
+            bed.x = edgeX - dir * lastBaseUnit * 0.8f
+            dog.mission = DogMission.DRAG_BED_IN
+            dog.render.facing = -dir
+            dog.render.action = DogAction.DRAG_BED
+            dog.render.jawOpen = 0.28f
+            dog.render.headPitchDeg = 12f
+            dog.missionTimer = 10f
+        }
+    }
+
+    private fun updateDragBedIn(dog: DogAgent, dt: Float, floorY: Float) {
+        val dist = bed.targetX - bed.x
+        val dir = if (dist > 0f) 1f else -1f
+        dog.render.facing = dir
+        val pullSpeed = lastBaseUnit * 1.95f
+        bed.x += dir * pullSpeed * dt
+        bed.y = floorY
+        // Pull dog slightly ahead of bed gripping its rim
+        dog.render.x = bed.x + dir * lastBaseUnit * 1.15f
+        dog.render.action = DogAction.WALK
+        dog.render.stridePhase += dt * 6.0f
+        dog.render.headPitchDeg = 16f
+        dog.render.jawOpen = 0.25f
+
+        if (abs(dist) < lastBaseUnit * 0.3f || dog.missionTimer <= 0f) {
+            bed.inPosition = true
+            dog.render.headPitchDeg = 0f
+            dog.render.jawOpen = 0f
+            dog.mission = DogMission.SLEEP_ON_BED
+            dog.render.x = bed.x
+            dog.render.action = DogAction.SLEEP
+            dog.missionTimer = 11f + Random.nextFloat() * 8f
+        }
+    }
+
+    private fun updateSleepOnBed(dog: DogAgent, dt: Float, w: Float) {
+        if (!bed.active || !bed.inPosition) {
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        val dist = bed.x - dog.render.x
+        if (dog.render.action != DogAction.SLEEP && abs(dist) > lastBaseUnit * 0.45f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * lastBaseUnit * 2.2f * dt
+            dog.render.action = DogAction.WALK
+            dog.render.stridePhase += dt * 7f
+            return
+        }
+        dog.render.action = DogAction.SLEEP
+        dog.render.sleepBreathPhase += dt * 2.1f
+        dog.render.zzzPhase = (dog.render.zzzPhase + dt * 0.42f) % 1f
+        if (dog.missionTimer <= 0f) {
+            bedCooldown = 14f
+            assignRoamMission(dog, w, runFast = false)
+        }
+    }
+
+    private fun updateDigHole(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
+        val hole = holes.getOrNull(dog.holeIndex)
+        if (hole == null || !hole.active) {
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        val dist = dog.targetX - dog.render.x
+        if (dog.render.action != DogAction.DIG && abs(dist) > lastBaseUnit * 0.35f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * lastBaseUnit * 2.7f * dt
+            dog.render.action = DogAction.WALK
+            dog.render.stridePhase += dt * 8.2f
+            return
+        }
+
+        dog.render.facing = if (hole.x >= dog.render.x) 1f else -1f
+        dog.render.action = DogAction.DIG
+        dog.render.digPhase += dt * 15f
+        dog.render.headPitchDeg = 32f
+        dog.render.jawOpen = 0.25f
+        hole.depth = min(1f, hole.depth + dt * 0.24f)
+        hole.idleTimer = 0f
+
+        dog.clodCooldown -= dt
+        if (dog.clodCooldown <= 0f) {
+            dog.clodCooldown = 0.14f
+            spawnClod(hole.x, floorY, -dog.render.facing)
+        }
+
+        if (hole.depth >= 0.96f || dog.missionTimer <= 0f) {
+            dog.render.headPitchDeg = 0f
+            // Chance to uncover a buried dog bone inside the hole!
+            if (Random.nextFloat() < 0.62f) {
+                hole.hasBone = true
+                hole.boneRemaining = 1f
+                dog.mission = DogMission.CHEW_BONE
+                dog.render.action = DogAction.CHEW_BONE
+                dog.render.hasBoneInMouth = true
+                dog.missionTimer = 6.5f + Random.nextFloat() * 4.0f
+            } else {
+                assignRoamMission(dog, w, runFast = false)
+            }
+        }
+    }
+
+    private fun updateChewBone(dog: DogAgent, dt: Float, w: Float) {
+        val hole = holes.getOrNull(dog.holeIndex)
+        dog.render.action = DogAction.CHEW_BONE
+        dog.render.chewPhase += dt * 9.5f
+        dog.render.jawOpen = 0.16f + 0.24f * abs(sin(dog.render.chewPhase))
+        dog.render.headPitchDeg = 18f + sin(dog.render.chewPhase * 0.5f) * 5f
+        if (hole != null && hole.active) {
+            hole.idleTimer = 0f
+            hole.boneRemaining = max(0f, (dog.missionTimer / 8f).coerceIn(0f, 1f))
+        }
+        if (dog.missionTimer <= 0f) {
+            dog.render.hasBoneInMouth = false
+            dog.render.headPitchDeg = 0f
+            if (hole != null) hole.hasBone = false
+            assignRoamMission(dog, w, runFast = false)
+        }
+    }
+
+    private fun updateChowMark(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
+        val buttonPositions = floatArrayOf(w * 0.24f, w * 0.50f, w * 0.76f)
+        val bx = buttonPositions[dog.buttonSlot.coerceIn(0, 2)]
+        // Stand slightly beside the button so hindquarter targets the button cleanly
+        val desiredX = bx + lastBaseUnit * 0.48f
+        val dist = desiredX - dog.render.x
+
+        if (dog.render.action != DogAction.PEE && abs(dist) > lastBaseUnit * 0.30f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * lastBaseUnit * 2.4f * dt
+            dog.render.action = DogAction.WALK
+            dog.render.stridePhase += dt * 7.6f
+            return
+        }
+
+        // Face slightly right so hindquarter faces left toward button x
+        dog.render.facing = 1f
+        dog.render.action = DogAction.PEE
+        dog.render.headPitchDeg = 6f
+        val elapsed = (3.4f - dog.missionTimer).coerceAtLeast(0f)
+        dog.render.peeStreamProgress = min(1f, elapsed / 0.55f)
+        dog.render.peeTargetX = bx - dog.render.x
+
+        val mark = peeMarks[dog.buttonSlot.coerceIn(0, 2)]
+        mark.active = true
+        mark.x = bx
+        mark.y = floorY
+        mark.size = min(1.0f, mark.size + dt * 0.45f).coerceAtLeast(0.35f)
+        mark.alpha = 1f
+
+        if (dog.missionTimer <= 0f) {
+            dog.render.peeStreamProgress = 0f
+            dog.render.headPitchDeg = 0f
+            assignRoamMission(dog, w, runFast = false)
+        }
+    }
+
+    private fun updateLeaveScreen(dog: DogAgent, dt: Float, w: Float) {
+        val dist = dog.targetX - dog.render.x
+        val dir = if (dist > 0f) 1f else -1f
+        dog.render.facing = dir
+        dog.render.x += dir * lastBaseUnit * 2.9f * dt
+        dog.render.action = DogAction.WALK
+        dog.render.stridePhase += dt * 8.2f
+        if ((dir < 0f && dog.render.x < -lastBaseUnit * 2.8f) ||
+            (dir > 0f && dog.render.x > w + lastBaseUnit * 2.8f)
+        ) {
+            dog.active = false
+        }
+    }
+
+    private fun pickNextMission(dog: DogAgent, w: Float, floorY: Float) {
+        val r = Random.nextFloat()
+
+        // Chow loves marking the 3 bottom navigation controls
+        if (dog.breed == DogBreed.SMOOTH_CHOW && r < 0.34f) {
+            assignChowMarkMission(dog, w)
+            return
+        }
+
+        // Drag dog bed if none exists & cooldown ready
+        if (!bed.active && bedCooldown <= 0f && r < 0.22f) {
+            assignFetchBedMission(dog, w)
+            return
+        }
+
+        // Sleep on bed if deployed & unoccupied
+        if (bed.active && bed.inPosition && r < 0.28f && countSleepers() < 2) {
+            dog.mission = DogMission.SLEEP_ON_BED
+            dog.missionTimer = 9f + Random.nextFloat() * 7f
+            return
+        }
+
+        // Dig a hole & look for a buried bone
+        if (r < 0.48f) {
+            assignDigMission(dog, w, floorY)
+            return
+        }
+
+        // Jump & play or chase an active pack mate
+        val mateIdx = pickPlaymateIndex(dog.index)
+        if (mateIdx >= 0 && r < 0.74f) {
+            dog.chaseMateIndex = mateIdx
+            dog.mission = DogMission.CHASE_MATE
+            dog.missionTimer = 4.5f + Random.nextFloat() * 3.5f
+            return
+        }
+
+        if (r < 0.86f) {
+            dog.mission = DogMission.JUMP_PLAY
+            dog.targetX = w * (0.14f + Random.nextFloat() * 0.72f)
+            dog.missionTimer = 3.2f + Random.nextFloat() * 2.5f
+            return
+        }
+
+        assignRoamMission(dog, w, runFast = Random.nextFloat() < 0.4f)
+    }
+
+    private fun assignRoamMission(dog: DogAgent, w: Float, runFast: Boolean) {
+        dog.mission = DogMission.ROAM
+        dog.targetX = w * (0.12f + Random.nextFloat() * 0.76f)
+        dog.missionTimer = if (runFast) 2.8f else 3.2f + Random.nextFloat() * 3.5f
+    }
+
+    private fun assignFetchBedMission(dog: DogAgent, w: Float) {
+        dog.entrySide = if (dog.render.x < w * 0.5f) -1f else 1f
+        dog.mission = DogMission.FETCH_BED_EXIT
+        dog.missionTimer = 8f
+    }
+
+    private fun assignDigMission(dog: DogAgent, w: Float, floorY: Float) {
+        var slot = -1
+        for (i in holes.indices) {
+            if (!holes[i].active) {
+                slot = i
+                break
+            }
+        }
+        if (slot < 0) slot = 0
+        val hx = w * (0.18f + Random.nextFloat() * 0.64f)
+        val h = holes[slot]
+        h.active = true
+        h.x = hx
+        h.y = floorY
+        h.depth = 0.08f
+        h.hasBone = false
+        h.boneRemaining = 1f
+        h.alpha = 1f
+        h.idleTimer = 0f
+
+        dog.holeIndex = slot
+        dog.mission = DogMission.DIG_HOLE
+        dog.targetX = hx - lastBaseUnit * 0.85f
+        dog.missionTimer = 5.5f
+    }
+
+    private fun assignChowMarkMission(dog: DogAgent, w: Float) {
+        // Prefer an unmarked bottom control slot first
+        var bestSlot = Random.nextInt(3)
+        for (s in 0..2) {
+            if (!peeMarks[s].active) {
+                bestSlot = s
+                break
+            }
+        }
+        dog.buttonSlot = bestSlot
+        dog.mission = DogMission.CHOW_MARK_BUTTON
+        dog.missionTimer = 3.4f
+    }
+
+    private fun countSleepers(): Int {
+        var c = 0
+        for (a in agents) if (a.active && a.mission == DogMission.SLEEP_ON_BED) c++
+        return c
+    }
+
+    private fun pickPlaymateIndex(selfIdx: Int): Int {
+        for (i in agents.indices) {
+            if (i != selfIdx && agents[i].active && agents[i].mission != DogMission.SLEEP_ON_BED) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun spawnClod(hx: Float, floorY: Float, dirBack: Float) {
+        for (c in clods) {
+            if (!c.active) {
+                c.active = true
+                c.x = hx
+                c.y = floorY - lastBaseUnit * 0.08f
+                c.vx = dirBack * lastBaseUnit * (1.8f + Random.nextFloat() * 2.5f)
+                c.vy = -lastBaseUnit * (2.6f + Random.nextFloat() * 3.0f)
+                c.size = lastBaseUnit * (0.045f + Random.nextFloat() * 0.04f)
+                c.age = 0f
+                c.maxAge = 0.42f + Random.nextFloat() * 0.25f
+                return
+            }
+        }
+    }
+}

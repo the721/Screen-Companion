@@ -536,7 +536,7 @@ class BiplaneEvent(
 
     override fun update(dt: Float, metrics: ScreenMetrics): Boolean {
         val d = metrics.density.coerceAtLeast(1f)
-        activeScale = CompanionRuntimeBus.characterScale.value
+        activeScale = CompanionRuntimeBus.effectiveCharacterScale
         val unit = d * activeScale
 
         elapsedSec += dt

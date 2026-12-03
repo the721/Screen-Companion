@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import com.screencompanions.app.model.GroundActivityType
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.ScreenMetrics
+import com.screencompanions.app.model.StageCommand
 import org.json.JSONObject
 
 enum class CompanionState {
@@ -21,6 +22,9 @@ enum class CompanionState {
     PLANE_STORY_EVENT,
     CAMPFIRE_STORY_EVENT,
     ICON_VILLAGE_STORY_EVENT,
+    WINTER_ICE_CLIMB_EVENT,
+    WILDERNESS_MOUNTAIN_EVENT,
+    CRACK_REPAIR_SCAFFOLD_EVENT,
     EXITING
 }
 
@@ -36,7 +40,8 @@ data class CharacterManifest(
     val walkWeight: Float = 0.46f,
     val waveWeight: Float = 0.16f,
     val supportsSpecialEvent: Boolean = false,
-    val specialEventLabel: String = ""
+    val specialEventLabel: String = "",
+    val usesAutonomousControllerLoop: Boolean = false
 ) {
     companion object {
         fun fromJson(jsonString: String): CharacterManifest {
@@ -126,6 +131,21 @@ interface CharacterVisualController {
 
     val iconVillageStoryEvent: SpecialEventController?
         get() = null
+
+    val winterIceClimbEvent: SpecialEventController?
+        get() = null
+
+    val wildernessMountainEvent: SpecialEventController?
+        get() = null
+
+    val crackRepairScaffoldEvent: SpecialEventController?
+        get() = null
+
+    fun handleCustomCommand(
+        command: StageCommand,
+        metrics: ScreenMetrics,
+        scale: Float
+    ): Boolean = false
 
     fun onHiddenReset() {}
 

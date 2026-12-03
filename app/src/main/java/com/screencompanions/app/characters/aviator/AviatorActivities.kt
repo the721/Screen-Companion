@@ -16,6 +16,7 @@ import kotlin.math.sin
 class AviatorActivities(
     private val materials: VolumetricMaterials = VolumetricMaterials()
 ) {
+    private val realisticFire = RealisticFireRenderer()
 
     private val railPath = Path()
     private val flameOuterPath = Path()
@@ -402,84 +403,17 @@ class AviatorActivities(
             val flameScale = min(fadeIn, fadeOut)
 
             if (flameScale > 0.04f) {
-                val glowPulse = 1f + sin(t * 11f) * 0.08f
-                materials.drawRadialGlow(
+                realisticFire.update(0.016f, flameScale)
+                realisticFire.drawFire(
                     canvas = canvas,
                     cx = fireCenterX,
-                    cy = fireBaseY - 12f * u,
-                    radiusX = 34f * u * flameScale * glowPulse,
-                    radiusY = 26f * u * flameScale * glowPulse,
-                    paint = materials.fireGlowPaint,
-                    alpha = (210f * flameScale).toInt()
+                    baseY = fireBaseY - 2.6f * u,
+                    u = u,
+                    flameIntensity = flameScale,
+                    emberGlow = flameScale,
+                    smokeIntensity = flameScale * 0.35f,
+                    clockSec = t
                 )
-
-                val mainSway = sin(t * 9.5f) * 2.8f * u
-                val sideSway = cos(t * 12.2f) * 1.8f * u
-                val hMain = (22.0f + sin(t * 14.5f) * 3.4f) * u * flameScale
-
-                flameOuterPath.reset()
-                flameOuterPath.moveTo(fireCenterX - 9.8f * u * flameScale, fireBaseY - 3.6f * u)
-                flameOuterPath.cubicTo(
-                    fireCenterX - 12.0f * u * flameScale, fireBaseY - hMain * 0.45f,
-                    fireCenterX - 7.5f * u * flameScale + sideSway, fireBaseY - hMain * 0.82f,
-                    fireCenterX - 4.2f * u * flameScale, fireBaseY - hMain * 0.58f
-                )
-                flameOuterPath.cubicTo(
-                    fireCenterX - 3.5f * u * flameScale, fireBaseY - hMain * 0.88f,
-                    fireCenterX + mainSway, fireBaseY - 4.2f * u - hMain,
-                    fireCenterX + 3.8f * u * flameScale, fireBaseY - hMain * 0.62f
-                )
-                flameOuterPath.cubicTo(
-                    fireCenterX + 7.2f * u * flameScale - sideSway, fireBaseY - hMain * 0.80f,
-                    fireCenterX + 11.8f * u * flameScale, fireBaseY - hMain * 0.42f,
-                    fireCenterX + 9.6f * u * flameScale, fireBaseY - 3.6f * u
-                )
-                flameOuterPath.close()
-                canvas.drawPath(flameOuterPath, flameRedOrangePaint)
-                canvas.drawPath(flameOuterPath, inkOuterPaint)
-
-                flameMidPath.reset()
-                flameMidPath.moveTo(fireCenterX - 6.6f * u * flameScale, fireBaseY - 3.6f * u)
-                flameMidPath.quadTo(
-                    fireCenterX - 7.2f * u * flameScale, fireBaseY - hMain * 0.52f,
-                    fireCenterX + mainSway * 0.7f, fireBaseY - 3.8f * u - hMain * 0.78f
-                )
-                flameMidPath.quadTo(
-                    fireCenterX + 7.2f * u * flameScale, fireBaseY - hMain * 0.52f,
-                    fireCenterX + 6.6f * u * flameScale, fireBaseY - 3.6f * u
-                )
-                flameMidPath.close()
-                canvas.drawPath(flameMidPath, flameTangerinePaint)
-
-                flameCorePath.reset()
-                flameCorePath.moveTo(fireCenterX - 3.8f * u * flameScale, fireBaseY - 3.6f * u)
-                flameCorePath.quadTo(
-                    fireCenterX - 4.0f * u * flameScale, fireBaseY - hMain * 0.36f,
-                    fireCenterX + mainSway * 0.4f, fireBaseY - 3.6f * u - hMain * 0.50f
-                )
-                flameCorePath.quadTo(
-                    fireCenterX + 4.0f * u * flameScale, fireBaseY - hMain * 0.36f,
-                    fireCenterX + 3.8f * u * flameScale, fireBaseY - 3.6f * u
-                )
-                flameCorePath.close()
-                canvas.drawPath(flameCorePath, flameGoldCorePaint)
-                canvas.drawOval(
-                    fireCenterX - 2.2f * u * flameScale,
-                    fireBaseY - 9.0f * u * flameScale,
-                    fireCenterX + 2.2f * u * flameScale,
-                    fireBaseY - 3.8f * u,
-                    flameWhiteHotPaint
-                )
-
-                // Haloed drifting embers + wispy smoke puffs
-                for (e in 0..3) {
-                    val cycle = ((t * 1.15f + e * 0.25f) % 1f)
-                    val ex = fireCenterX + sin(t * 5.2f + e * 1.9f) * 6.2f * u
-                    val ey = fireBaseY - 11f * u - cycle * 30f * u
-                    val er = (1.6f * (1f - cycle)).coerceAtLeast(0.45f) * u
-                    materials.drawRadialGlow(canvas, ex, ey, er * 2.5f, er * 2.5f, materials.fireGlowPaint, (140f * (1f - cycle)).toInt())
-                    canvas.drawCircle(ex, ey, er, flameGoldCorePaint)
-                }
 
                 // Marshmallow skewer roasting
                 if (t in 4.0f..(dur - 3.0f)) {

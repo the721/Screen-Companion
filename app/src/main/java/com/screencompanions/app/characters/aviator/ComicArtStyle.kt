@@ -1,6 +1,8 @@
 package com.screencompanions.app.characters.aviator
 
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import kotlin.math.abs
 import kotlin.math.asin
@@ -21,6 +23,13 @@ enum class AceExpression {
     PROUD_PILOT,
     TURBULENCE_WHOA,
     SLEEPING_SNORE
+}
+
+enum class AceOutfit {
+    AVIATOR,
+    WINTER_HIKER,
+    WILDERNESS_EXPLORER,
+    WINDOW_WASHER
 }
 
 /**
@@ -70,6 +79,7 @@ class AcePose3D {
     var snoreBreath: Float = 0f
 
     var expression: AceExpression = AceExpression.CHEERFUL
+    var outfit: AceOutfit = AceOutfit.AVIATOR
     var wearReadingGlasses: Boolean = false
     var gogglesOverEyes: Boolean = false
 
@@ -149,6 +159,53 @@ class AceCartoonRig {
     // 2-bone IK scratch array [jointX, jointY, endX, endY]
     private val ikOut = FloatArray(4)
 
+    // Continuous depth-interpolated shading & high-detail outfit paints (zero per-frame alloc)
+    private val limbDepthTintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(0, 92, 86, 82)
+    }
+    private val parkaBluePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#1E4E79")
+    }
+    private val parkaTrimRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#D62828")
+    }
+    private val explorerKhakiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#8C7A4B")
+    }
+    private val explorerPocketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#6B5B34")
+    }
+    private val hardHatYellowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#FFB703")
+    }
+    private val hardHatShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#E09300")
+    }
+    private val workVestNavyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#2B4C7E")
+    }
+    private val safetyHarnessPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#212529")
+    }
+    private val bootLeatherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#5C3A21")
+    }
+    private val backpackCanvasPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#3B6E52")
+    }
+
     fun syncStrokeWidths(u: Float) {
         materials.syncStrokeWidths(u)
     }
@@ -186,24 +243,27 @@ class AceCartoonRig {
             drawWaggingTail3D(canvas, pTailBase, turnT, pose.tailWagDeg, u)
         }
 
-        // 2. Far-side Arm (when behind torso plane)
+        // 2. Far-side Arm (when behind torso plane) — continuous depth shading so turning never skips colors!
         val leftIsFar = pShoulderL.z < pShoulderR.z
         val farShoulder = if (leftIsFar) pShoulderL else pShoulderR
         if (pose.farArm.visible && farShoulder.z < 0.5f * u) {
+            val farArmDepth = ((-farShoulder.z) / (5.0f * u)).coerceIn(0f, 1f)
             drawArticulatedArm3D(
                 canvas = canvas,
                 shoulderX = farShoulder.x,
                 shoulderY = farShoulder.y,
                 arm = pose.farArm,
                 turnT = turnT,
-                shaded = true,
+                depthShadeRatio = farArmDepth,
                 u = u
             )
         }
 
-        // 3. Far-side Leg (smoothly interpolated paw orientation across turnT)
+        // 3. Far-side Leg (smoothly interpolated paw orientation & continuous depth shading across turnT)
         val backHip = if (leftIsFar) pHipL else pHipR
         val frontHip = if (leftIsFar) pHipR else pHipL
+        val backHipDepth = ((-backHip.z) / (3.8f * u)).coerceIn(0f, 1f)
+        val frontHipDepth = ((-frontHip.z) / (3.8f * u)).coerceIn(0f, 1f)
         if (!pose.isSeated) {
             val strideX = pose.strideFraction * 5.2f * u * turnT
             val backFootX = backHip.x - strideX
@@ -215,7 +275,8 @@ class AceCartoonRig {
                 footX = backFootX,
                 footY = backFootY,
                 turnT = turnT,
-                shaded = true,
+                depthShadeRatio = backHipDepth,
+                drawBoot = pose.outfit != AceOutfit.AVIATOR,
                 u = u
             )
         } else {
@@ -225,12 +286,12 @@ class AceCartoonRig {
                 pawX = backHip.x + turnT * 4.6f * u + (if (leftIsFar) -1.6f else 1.6f) * u,
                 pawY = -1.5f * u,
                 turnT = turnT,
-                shaded = true,
+                depthShadeRatio = backHipDepth,
                 u = u
             )
         }
 
-        // 4. Classic Plump Volumetric Beagle Torso + Back Saddle Spot
+        // 4. Classic Plump Volumetric Beagle Torso + Back Saddle Spot / Outfit Parka-Vest-Harness
         drawVolumetricTorso3D(canvas, pose, turnT, cosY, pBackSpot, u)
 
         // 5. Near-side Leg
@@ -245,7 +306,8 @@ class AceCartoonRig {
                 footX = frontFootX,
                 footY = frontFootY,
                 turnT = turnT,
-                shaded = false,
+                depthShadeRatio = frontHipDepth,
+                drawBoot = pose.outfit != AceOutfit.AVIATOR,
                 u = u
             )
         } else {
@@ -255,7 +317,7 @@ class AceCartoonRig {
                 pawX = frontHip.x + turnT * 3.8f * u + (if (leftIsFar) 2.0f else -2.0f) * u,
                 pawY = -0.3f * u,
                 turnT = turnT,
-                shaded = false,
+                depthShadeRatio = frontHipDepth,
                 u = u
             )
         }
@@ -295,13 +357,14 @@ class AceCartoonRig {
         val farShoulder = if (leftIsNear) pShoulderR else pShoulderL
 
         if (pose.farArm.visible && farShoulder.z >= 0.5f * u) {
+            val farArmDepth = ((-farShoulder.z) / (5.0f * u)).coerceIn(0f, 1f)
             drawArticulatedArm3D(
                 canvas = canvas,
                 shoulderX = farShoulder.x,
                 shoulderY = farShoulder.y,
                 arm = pose.farArm,
                 turnT = -turnT,
-                shaded = true,
+                depthShadeRatio = farArmDepth,
                 u = u
             )
         }
@@ -309,7 +372,7 @@ class AceCartoonRig {
         // 1. Snug 3D folded red aviator scarf collar
         drawScarfCollar3D(canvas, pCollarCenter.x, pCollarCenter.y, u)
 
-        // 2. Continuous-Yaw Volumetric 3D Head
+        // 2. Continuous-Yaw Volumetric 3D Head (+ hard hat if WINDOW_WASHER)
         canvas.save()
         if (pose.headNeckTiltDeg != 0f) {
             canvas.rotate(pose.headNeckTiltDeg, pCollarCenter.x, pCollarCenter.y)
@@ -328,19 +391,21 @@ class AceCartoonRig {
             gogglesOverEyes = pose.gogglesOverEyes,
             warmLightStrength = pose.warmLightStrength,
             warmLightDirX = pose.warmLightDirX,
-            snoreBreath = pose.snoreBreath
+            snoreBreath = pose.snoreBreath,
+            outfit = pose.outfit
         )
         canvas.restore()
 
-        // 3. Near-side articulated arm
+        // 3. Near-side articulated arm (continuous depth shading!)
         if (pose.nearArm.visible) {
+            val nearArmDepth = ((-nearShoulder.z) / (5.0f * u)).coerceIn(0f, 1f)
             drawArticulatedArm3D(
                 canvas = canvas,
                 shoulderX = nearShoulder.x,
                 shoulderY = nearShoulder.y,
                 arm = pose.nearArm,
                 turnT = turnT,
-                shaded = false,
+                depthShadeRatio = nearArmDepth,
                 u = u
             )
         }
@@ -432,6 +497,30 @@ class AceCartoonRig {
             canvas.drawPath(backSpotPath, materials.velvetBlackPaint)
         }
 
+        // Outfit torso gear rendered smoothly inside torso clip (Winter Parka, Explorer Vest, Window Washer Harness)
+        when (pose.outfit) {
+            AceOutfit.WINTER_HIKER -> {
+                canvas.drawPath(torsoPath, parkaBluePaint)
+                canvas.drawRect(-halfBot * 1.1f, centerY - 1.5f * u, halfBot * 1.1f, centerY + 1.8f * u, parkaTrimRedPaint)
+                canvas.drawLine(turnT * 1.2f * u, topY, turnT * 1.2f * u, bottomY, materials.inkInnerPaint)
+                canvas.drawLine(-halfBot, topY + 5.2f * u, halfBot, topY + 5.2f * u, materials.inkFinePaint)
+                canvas.drawLine(-halfBot, bottomY - 4.2f * u, halfBot, bottomY - 4.2f * u, materials.inkFinePaint)
+            }
+            AceOutfit.WILDERNESS_EXPLORER -> {
+                canvas.drawRect(-halfBot * 1.1f, topY, halfBot * 1.1f, bottomY - 1.2f * u, explorerKhakiPaint)
+                canvas.drawRoundRect(turnT * 1.8f * u - 2.6f * u, centerY - 0.8f * u, turnT * 1.8f * u + 2.6f * u, centerY + 3.2f * u, 0.8f * u, 0.8f * u, explorerPocketPaint)
+                canvas.drawLine(turnT * 1.2f * u, topY, turnT * 1.2f * u, bottomY - 1.2f * u, materials.inkInnerPaint)
+            }
+            AceOutfit.WINDOW_WASHER -> {
+                canvas.drawRect(-halfBot * 1.1f, topY, halfBot * 1.1f, bottomY - 1.2f * u, workVestNavyPaint)
+                safetyHarnessPaint.strokeWidth = (1.5f * u).coerceAtLeast(1.2f)
+                canvas.drawLine(-halfTop * 0.65f, topY, halfBot * 0.55f, bottomY - 1.2f * u, safetyHarnessPaint)
+                canvas.drawLine(halfTop * 0.65f, topY, -halfBot * 0.55f, bottomY - 1.2f * u, safetyHarnessPaint)
+                canvas.drawCircle(turnT * 1.5f * u, centerY, 1.3f * u, materials.brassPaint)
+            }
+            AceOutfit.AVIATOR -> Unit
+        }
+
         if (pose.warmLightStrength > 0.04f) {
             materials.drawRadialGlow(
                 canvas = canvas,
@@ -446,6 +535,24 @@ class AceCartoonRig {
         canvas.restore()
 
         canvas.drawPath(torsoPath, materials.inkOuterPaint)
+
+        // Hiking backpack strapped neatly onto back when wearing WINTER_HIKER or WILDERNESS_EXPLORER outfit
+        if (pose.outfit == AceOutfit.WINTER_HIKER || pose.outfit == AceOutfit.WILDERNESS_EXPLORER) {
+            val packSideX = -turnT * 5.2f * u
+            if (absTurn > 0.25f || cosY < 0.2f) {
+                val pPaint = if (pose.outfit == AceOutfit.WINTER_HIKER) parkaTrimRedPaint else backpackCanvasPaint
+                canvas.drawRoundRect(
+                    packSideX - 3.6f * u, topY + 2.2f * u,
+                    packSideX + 3.6f * u, topY + 11.8f * u,
+                    2.0f * u, 2.0f * u, pPaint
+                )
+                canvas.drawRoundRect(
+                    packSideX - 3.6f * u, topY + 2.2f * u,
+                    packSideX + 3.6f * u, topY + 11.8f * u,
+                    2.0f * u, 2.0f * u, materials.inkOuterPaint
+                )
+            }
+        }
     }
 
     private fun drawWaggingTail3D(
@@ -498,7 +605,8 @@ class AceCartoonRig {
         footX: Float,
         footY: Float,
         turnT: Float,
-        shaded: Boolean,
+        depthShadeRatio: Float,
+        drawBoot: Boolean = false,
         u: Float
     ) {
         val upperLen = 4.2f * u
@@ -520,7 +628,6 @@ class AceCartoonRig {
         val ax = ikOut[2]
         val ay = ikOut[3]
 
-        // Smooth front-to-profile Beagle paw morph (zero snapping at turnT == 0!)
         val absTurn = abs(turnT)
         val frontW = (1f - absTurn * 0.42f) * 2.4f * u
         val toeLeftX = ax + min(-frontW, turnT * 4.5f * u - 1.8f * u)
@@ -551,24 +658,35 @@ class AceCartoonRig {
         limbPath.quadTo(kx + rKnee, ky, hipX + rHip, hipY)
         limbPath.close()
 
-        val paint = if (shaded) materials.furShadedSpherePaint else materials.furSpherePaint
-        materials.configureSphere(paint, (hipX + ax) * 0.5f, (hipY + footY) * 0.5f, 5.0f * u, 5.6f * u)
-        canvas.drawPath(limbPath, paint)
+        materials.configureSphere(materials.furSpherePaint, (hipX + ax) * 0.5f, (hipY + footY) * 0.5f, 5.0f * u, 5.6f * u)
+        canvas.drawPath(limbPath, materials.furSpherePaint)
+        if (drawBoot) {
+            canvas.save()
+            canvas.clipPath(limbPath)
+            canvas.drawRect(leftX - 2f * u, footY - 3.9f * u, rightX + 2f * u, footY + 0.5f * u, bootLeatherPaint)
+            canvas.restore()
+        }
+        val tintAlpha = (depthShadeRatio.coerceIn(0f, 1f) * 36f).toInt()
+        if (tintAlpha > 1) {
+            limbDepthTintPaint.alpha = tintAlpha
+            canvas.drawPath(limbPath, limbDepthTintPaint)
+        }
         canvas.drawPath(limbPath, materials.inkOuterPaint)
 
-        // Smoothly sliding cute toe divider ticks
-        val frontCenter = ax + turnT * 2.5f * u
-        val toeSpan = 1.3f * u
-        canvas.drawLine(
-            frontCenter - toeSpan * 0.45f, footY - 0.25f * u,
-            frontCenter - toeSpan * 0.65f - turnT * 0.4f * u, footY - 1.65f * u,
-            materials.inkInnerPaint
-        )
-        canvas.drawLine(
-            frontCenter + toeSpan * 0.45f, footY - 0.25f * u,
-            frontCenter + toeSpan * 0.25f - turnT * 0.4f * u, footY - 1.65f * u,
-            materials.inkInnerPaint
-        )
+        if (!drawBoot) {
+            val frontCenter = ax + turnT * 2.5f * u
+            val toeSpan = 1.3f * u
+            canvas.drawLine(
+                frontCenter - toeSpan * 0.45f, footY - 0.25f * u,
+                frontCenter - toeSpan * 0.65f - turnT * 0.4f * u, footY - 1.65f * u,
+                materials.inkInnerPaint
+            )
+            canvas.drawLine(
+                frontCenter + toeSpan * 0.45f, footY - 0.25f * u,
+                frontCenter + toeSpan * 0.25f - turnT * 0.4f * u, footY - 1.65f * u,
+                materials.inkInnerPaint
+            )
+        }
     }
 
     private fun drawSeatedPaw3D(
@@ -577,7 +695,7 @@ class AceCartoonRig {
         pawX: Float,
         pawY: Float,
         turnT: Float,
-        shaded: Boolean,
+        depthShadeRatio: Float,
         u: Float
     ) {
         val dirReach = turnT * 4.4f * u
@@ -588,9 +706,13 @@ class AceCartoonRig {
         limbPath.reset()
         limbPath.addOval(cx - rx, cy - 2.0f * u, cx + rx, cy + 2.0f * u, Path.Direction.CW)
 
-        val paint = if (shaded) materials.furShadedSpherePaint else materials.furSpherePaint
-        materials.configureSphere(paint, cx, cy, rx * 1.1f, 2.6f * u)
-        canvas.drawPath(limbPath, paint)
+        materials.configureSphere(materials.furSpherePaint, cx, cy, rx * 1.1f, 2.6f * u)
+        canvas.drawPath(limbPath, materials.furSpherePaint)
+        val tintAlpha = (depthShadeRatio.coerceIn(0f, 1f) * 36f).toInt()
+        if (tintAlpha > 1) {
+            limbDepthTintPaint.alpha = tintAlpha
+            canvas.drawPath(limbPath, limbDepthTintPaint)
+        }
         canvas.drawPath(limbPath, materials.inkOuterPaint)
 
         val tickX = cx + turnT * rx * 0.48f
@@ -603,13 +725,12 @@ class AceCartoonRig {
         shoulderY: Float,
         arm: ArmPose3D,
         turnT: Float,
-        shaded: Boolean,
+        depthShadeRatio: Float,
         u: Float
     ) {
         val totalLen = arm.lengthDp * u
         val l1 = totalLen * 0.52f
         val l2 = totalLen * 0.50f
-        // Continuous arm reach along turnT (never flips abruptly when turnT crosses 0)
         val baseRad = Rig3DMath.degToRad(arm.angleDeg)
         val elbowRad = Rig3DMath.degToRad(arm.angleDeg - arm.elbowBendDeg)
 
@@ -653,9 +774,13 @@ class AceCartoonRig {
         limbPath.quadTo(elbowX + njx * rMid, elbowY + njy * rMid, shoulderX + n1x * r0, shoulderY + n1y * r0)
         limbPath.close()
 
-        val paint = if (shaded) materials.furShadedSpherePaint else materials.furSpherePaint
-        materials.configureSphere(paint, (shoulderX + handX) * 0.5f, (shoulderY + handY) * 0.5f, 4.4f * u, 5.2f * u)
-        canvas.drawPath(limbPath, paint)
+        materials.configureSphere(materials.furSpherePaint, (shoulderX + handX) * 0.5f, (shoulderY + handY) * 0.5f, 4.4f * u, 5.2f * u)
+        canvas.drawPath(limbPath, materials.furSpherePaint)
+        val tintAlpha = (depthShadeRatio.coerceIn(0f, 1f) * 36f).toInt()
+        if (tintAlpha > 1) {
+            limbDepthTintPaint.alpha = tintAlpha
+            canvas.drawPath(limbPath, limbDepthTintPaint)
+        }
         canvas.drawPath(limbPath, materials.inkOuterPaint)
 
         canvas.drawLine(
@@ -739,7 +864,8 @@ class AceCartoonRig {
         gogglesOverEyes: Boolean = false,
         warmLightStrength: Float = 0f,
         warmLightDirX: Float = 1f,
-        snoreBreath: Float = 0f
+        snoreBreath: Float = 0f,
+        outfit: AceOutfit = AceOutfit.AVIATOR
     ) {
         syncStrokeWidths(u)
 
@@ -789,7 +915,7 @@ class AceCartoonRig {
         val craniumCy = 0.0f
         val pitchShiftY = sin(pitchRad) * 3.2f * u
 
-        if (cosY >= -0.15f) {
+        if (cosY >= -0.28f) {
             // Smooth front / 3-4 / full side-profile unified Beagle head+snout contour!
             buildUnifiedHeadAndSnoutPath(
                 sinY = sinY,
@@ -908,8 +1034,12 @@ class AceCartoonRig {
             drawReadingGlasses3D(canvas, u, yawRad, pitchRad, rollRad, focal)
         }
 
-        // 6. Glitch-Free Parametric Volumetric Leather Aviator Helmet + Gloss + Seam + Strap
-        drawHelmetDome3D(canvas, u, yawRad, pitchRad, craniumRx, craniumRy)
+        // 6. Glitch-Free Parametric Volumetric Leather Aviator Helmet OR Yellow Hard Hat (WINDOW_WASHER)
+        if (outfit == AceOutfit.WINDOW_WASHER) {
+            drawWindowWasherHardHat(canvas, u, craniumRx, craniumRy, pitchRad)
+        } else {
+            drawHelmetDome3D(canvas, u, yawRad, pitchRad, craniumRx, craniumRy)
+        }
 
         // 7. Z-Sorted Prominent Brass & Sky-Blue Aviator Goggles
         if (pGoggleL.z <= pGoggleR.z) {
@@ -1178,7 +1308,8 @@ class AceCartoonRig {
                 materials.configureSphere(materials.velvetBlackPaint, ex, ey, rx, ry)
                 canvas.drawOval(ex - rx, ey - ry, ex + rx, ey + ry, materials.velvetBlackPaint)
                 if (blinkAmount < 0.45f) {
-                    canvas.drawCircle(ex - rx * 0.25f, ey - ry * 0.34f, (0.48f * u * eye.scale * visFactor).coerceAtLeast(0.4f), materials.glintDotPaint)
+                    canvas.drawCircle(ex - rx * 0.24f, ey - ry * 0.34f, (0.50f * u * eye.scale * visFactor).coerceAtLeast(0.42f), materials.glintDotPaint)
+                    canvas.drawCircle(ex + rx * 0.24f, ey + ry * 0.26f, (0.24f * u * eye.scale * visFactor).coerceAtLeast(0.25f), materials.glintDotPaint)
                 }
             }
         }
@@ -1358,6 +1489,37 @@ class AceCartoonRig {
         canvas.restore()
 
         canvas.drawPath(helmetPath, materials.inkOuterPaint)
+    }
+
+    private fun drawWindowWasherHardHat(
+        canvas: Canvas,
+        u: Float,
+        craniumRx: Float,
+        craniumRy: Float,
+        pitchRad: Float
+    ) {
+        val hatRx = craniumRx * 1.12f
+        val crownY = (-craniumRy * 1.14f + sin(pitchRad) * 1.2f * u).coerceAtMost(-9.2f * u)
+        val brimY = -3.6f * u + sin(pitchRad) * 2.2f * u
+
+        helmetPath.reset()
+        helmetPath.moveTo(-hatRx, brimY)
+        helmetPath.cubicTo(-hatRx * 0.96f, crownY * 0.65f, -hatRx * 0.55f, crownY, 0f, crownY)
+        helmetPath.cubicTo(hatRx * 0.55f, crownY, hatRx * 0.96f, crownY * 0.65f, hatRx, brimY)
+        helmetPath.quadTo(0f, brimY + 1.4f * u, -hatRx, brimY)
+        helmetPath.close()
+
+        canvas.drawPath(helmetPath, hardHatYellowPaint)
+        canvas.save()
+        canvas.clipPath(helmetPath)
+        canvas.drawOval(-hatRx * 0.65f, crownY * 0.85f, hatRx * 0.15f, crownY * 0.35f, materials.helmetGlossPaint)
+        canvas.drawRect(-hatRx * 1.2f, brimY - 1.8f * u, hatRx * 1.2f, brimY + 2.0f * u, hardHatShadePaint)
+        canvas.restore()
+        canvas.drawPath(helmetPath, materials.inkOuterPaint)
+        // Center raised crown ridge + brim visor
+        canvas.drawRoundRect(-1.5f * u, crownY - 0.6f * u, 1.5f * u, brimY - 1.5f * u, 0.8f * u, 0.8f * u, hardHatShadePaint)
+        canvas.drawRoundRect(-hatRx * 1.06f, brimY - 0.8f * u, hatRx * 1.06f, brimY + 1.0f * u, 0.8f * u, 0.8f * u, hardHatYellowPaint)
+        canvas.drawRoundRect(-hatRx * 1.06f, brimY - 0.8f * u, hatRx * 1.06f, brimY + 1.0f * u, 0.8f * u, 0.8f * u, materials.inkOuterPaint)
     }
 
     private fun drawProjectedGoggle(canvas: Canvas, goggle: ProjectedPoint, u: Float) {
