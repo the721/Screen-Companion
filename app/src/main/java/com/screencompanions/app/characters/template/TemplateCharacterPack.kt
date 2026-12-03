@@ -12,14 +12,6 @@ import com.screencompanions.app.model.ScreenMetrics
 import kotlin.math.abs
 import kotlin.math.sin
 
-/**
- * Plug-in starter template for Character #2, #3, etc.
- *
- * To activate a new character:
- * 1. Copy this file into `characters/<new_name>/<NewName>CharacterPack.kt`
- * 2. Give `manifest.id` a unique ID (e.g., `"mechanic_bird"` or `"astro_pup"`)
- * 3. Add `<NewName>CharacterPack()` to `CharacterRegistry.availablePacks`
- */
 class TemplateCharacterPack : CharacterPack {
 
     override val manifest = CharacterManifest(
@@ -30,10 +22,6 @@ class TemplateCharacterPack : CharacterPack {
         heightDp = 44f,
         walkSpeedDpPerSec = 54f,
         climbSpeedDpPerSec = 48f,
-        idleWeight = 0.28f,
-        walkWeight = 0.32f,
-        jumpIconWeight = 0.25f,
-        waveWeight = 0.15f,
         supportsSpecialEvent = false
     )
 
@@ -65,7 +53,7 @@ private class TemplateVisualController : CharacterVisualController {
         scale: Float
     ) {
         clockSec = (clockSec + dt) % 3600f
-        if (snapshot.state == CompanionState.WALK || snapshot.state == CompanionState.CLIMB_ICON) {
+        if (snapshot.state == CompanionState.WALK || snapshot.state == CompanionState.CLIMB_LADDER) {
             walkPhase = (walkPhase + dt * 12f) % (Math.PI.toFloat() * 2f)
         }
     }
@@ -88,11 +76,8 @@ private class TemplateVisualController : CharacterVisualController {
         canvas.save()
         canvas.translate(snapshot.x, snapshot.y + bobY)
         canvas.scale(snapshot.facing.toFloat(), 1f)
-
-        // Replace with your character's custom Canvas rig or sprite sheet frame drawBitmap(...)
         canvas.drawOval(-10f * u, -24f * u, 10f * u, 0f, bodyPaint)
         canvas.drawOval(-10f * u, -24f * u, 10f * u, 0f, outlinePaint)
-
         canvas.restore()
     }
 }

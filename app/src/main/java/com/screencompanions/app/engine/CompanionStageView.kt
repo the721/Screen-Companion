@@ -49,9 +49,16 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         currentVisibility = newState
 
         if (newState.shouldRender) {
-            if (!wasRendering) {
-                for (actor in activeActors.values) {
-                    if (actor.isOffScreenExited() || actor.state == CompanionState.EXITING) {
+            for (actor in activeActors.values) {
+                if (!wasRendering ||
+                    actor.isOffScreenExited() ||
+                    actor.state == CompanionState.EXITING ||
+                    actor.isOutOfBounds(world)
+                ) {
+                    if (actor.isOffScreenExited() ||
+                        actor.state == CompanionState.EXITING ||
+                        actor.isOutOfBounds(world)
+                    ) {
                         actor.resetForWakeEntrance(world, characterScale)
                     }
                 }
@@ -65,6 +72,9 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             startFrameLoop()
         } else {
             stopFrameLoop()
+            for (actor in activeActors.values) {
+                actor.onHiddenReset()
+            }
             visibility = INVISIBLE
             invalidate()
         }
@@ -73,14 +83,6 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     override fun doFrame(frameTimeNanos: Long) {
         if (!isLoopRunning) return
 
-        val highFpsRequired = activeActors.values.any { it.needsHighFrameRate() }
-        val minIntervalNanos = if (highFpsRequired) 0L else IDLE_THROTTLE_INTERVAL_NS
-
-        if (lastFrameTimeNanos != 0L && (frameTimeNanos - lastFrameTimeNanos) < minIntervalNanos) {
-            choreographer.postFrameCallback(this)
-            return
-        }
-
         val rawDt = if (lastFrameTimeNanos == 0L) {
             1f / 60f
         } else {
@@ -88,7 +90,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         }
         lastFrameTimeNanos = frameTimeNanos
 
-        val dt = rawDt.coerceIn(0.001f, 0.050f)
+        val dt = rawDt.coerceIn(0.001f, 0.045f)
 
         for (actor in activeActors.values) {
             actor.update(
@@ -104,7 +106,11 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
         if (!currentVisibility.shouldRender && activeActors.values.all { it.isOffScreenExited() }) {
             stopFrameLoop()
+            for (actor in activeActors.values) {
+                actor.onHiddenReset()
+            }
             visibility = INVISIBLE
+            postInvalidate()
             return
         }
 
@@ -193,13 +199,26 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         if (activeActors.isEmpty()) {
             stopFrameLoop()
         } else if (currentVisibility.shouldRender) {
+            visibility = VISIBLE
             startFrameLoop()
         }
         invalidate()
     }
 
     private fun handleStageCommand(cmd: StageCommand) {
-        if (!currentVisibility.shouldRender || activeActors.isEmpty()) return
+        if (activeActors.isEmpty()) return
+
+        if (currentVisibility.shouldRender) {
+            visibility = VISIBLE
+            for (actor in activeActors.values) {
+                if (actor.isOffScreenExited() || actor.state == CompanionState.EXITING) {
+                    actor.resetForWakeEntrance(world, characterScale)
+                }
+            }
+        } else {
+            return
+        }
+
         when (cmd) {
             StageCommand.TriggerWave -> {
                 activeActors.values.forEach { it.triggerImmediateWave() }
@@ -209,8 +228,16 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                     .firstOrNull { it.pack.manifest.supportsSpecialEvent }
                     ?.triggerImmediateSpecialEvent(world)
             }
-            StageCommand.HopToRandomIcon -> {
-                activeActors.values.forEach { it.triggerImmediateIconHop(world) }
+            StageCommand.TriggerConvertible -> {
+                activeActors.values
+                    .firstOrNull { it.pack.manifest.supportsSpecialEvent }
+                    ?.triggerImmediateConvertible(world)
+            }
+            StageCommand.ClimbIconWithLadder -> {
+                activeActors.values.forEach { it.triggerImmediateLadderClimb(world) }
+            }
+            is StageCommand.TriggerActivity -> {
+                activeActors.values.forEach { it.triggerImmediateActivity(cmd.activity, world) }
             }
         }
         startFrameLoop()
@@ -228,9 +255,5 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         isLoopRunning = false
         lastFrameTimeNanos = 0L
         choreographer.removeFrameCallback(this)
-    }
-
-    companion object {
-        private const val IDLE_THROTTLE_INTERVAL_NS = 41_600_000L
     }
 }

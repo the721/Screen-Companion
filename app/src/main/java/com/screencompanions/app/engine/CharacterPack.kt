@@ -1,6 +1,7 @@
 package com.screencompanions.app.engine
 
 import android.graphics.Canvas
+import com.screencompanions.app.model.GroundActivityType
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.ScreenMetrics
 import org.json.JSONObject
@@ -8,10 +9,14 @@ import org.json.JSONObject
 enum class CompanionState {
     IDLE,
     WALK,
-    CLIMB_ICON,
-    JUMP,
+    FETCH_LADDER,
+    CARRY_LADDER,
+    CLIMB_LADDER,
+    DROP_DOWN,
     WAVE,
+    GROUND_ACTIVITY,
     SPECIAL_EVENT,
+    CONVERTIBLE_EVENT,
     EXITING
 }
 
@@ -21,12 +26,13 @@ data class CharacterManifest(
     val subtitle: String,
     val widthDp: Float = 44f,
     val heightDp: Float = 48f,
-    val walkSpeedDpPerSec: Float = 56f,
-    val climbSpeedDpPerSec: Float = 50f,
-    val idleWeight: Float = 0.28f,
-    val walkWeight: Float = 0.32f,
-    val jumpIconWeight: Float = 0.26f,
-    val waveWeight: Float = 0.14f,
+    val walkSpeedDpPerSec: Float = 58f,
+    val climbSpeedDpPerSec: Float = 54f,
+    val idleWeight: Float = 0.22f,
+    val walkWeight: Float = 0.26f,
+    val ladderIconWeight: Float = 0.24f,
+    val waveWeight: Float = 0.12f,
+    val activityWeight: Float = 0.16f,
     val supportsSpecialEvent: Boolean = false,
     val specialEventLabel: String = ""
 ) {
@@ -39,18 +45,27 @@ data class CharacterManifest(
                 subtitle = obj.optString("subtitle", ""),
                 widthDp = obj.optDouble("widthDp", 44.0).toFloat(),
                 heightDp = obj.optDouble("heightDp", 48.0).toFloat(),
-                walkSpeedDpPerSec = obj.optDouble("walkSpeedDpPerSec", 56.0).toFloat(),
-                climbSpeedDpPerSec = obj.optDouble("climbSpeedDpPerSec", 50.0).toFloat(),
-                idleWeight = obj.optDouble("idleWeight", 0.28).toFloat(),
-                walkWeight = obj.optDouble("walkWeight", 0.32).toFloat(),
-                jumpIconWeight = obj.optDouble("jumpIconWeight", 0.26).toFloat(),
-                waveWeight = obj.optDouble("waveWeight", 0.14).toFloat(),
+                walkSpeedDpPerSec = obj.optDouble("walkSpeedDpPerSec", 58.0).toFloat(),
+                climbSpeedDpPerSec = obj.optDouble("climbSpeedDpPerSec", 54.0).toFloat(),
+                idleWeight = obj.optDouble("idleWeight", 0.22).toFloat(),
+                walkWeight = obj.optDouble("walkWeight", 0.26).toFloat(),
+                ladderIconWeight = obj.optDouble("ladderIconWeight", 0.24).toFloat(),
+                waveWeight = obj.optDouble("waveWeight", 0.12).toFloat(),
+                activityWeight = obj.optDouble("activityWeight", 0.16).toFloat(),
                 supportsSpecialEvent = obj.optBoolean("supportsSpecialEvent", false),
                 specialEventLabel = obj.optString("specialEventLabel", "")
             )
         }
     }
 }
+
+data class LadderRenderInfo(
+    val baseX: Float,
+    val baseY: Float,
+    val topX: Float,
+    val topY: Float,
+    val isCarried: Boolean
+)
 
 data class ActorSnapshot(
     val x: Float,
@@ -61,7 +76,8 @@ data class ActorSnapshot(
     val state: CompanionState,
     val stateTimeSec: Float,
     val isGrounded: Boolean,
-    val climbProgress: Float = 0f
+    val activityType: GroundActivityType = GroundActivityType.NONE,
+    val ladderInfo: LadderRenderInfo? = null
 )
 
 interface SpecialEventController {
@@ -83,11 +99,16 @@ interface CharacterVisualController {
     val specialEvent: SpecialEventController?
         get() = null
 
+    val convertibleEvent: SpecialEventController?
+        get() = null
+
+    fun onHiddenReset() {}
+
     fun update(dt: Float, snapshot: ActorSnapshot, metrics: ScreenMetrics, scale: Float)
 
     fun draw(canvas: Canvas, snapshot: ActorSnapshot, scale: Float, density: Float)
 
-    fun needsHighFrameRate(snapshot: ActorSnapshot): Boolean = false
+    fun needsHighFrameRate(snapshot: ActorSnapshot): Boolean = true
 }
 
 interface CharacterPack {

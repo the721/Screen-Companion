@@ -8,19 +8,47 @@ android {
     namespace = "com.screencompanions.app"
     compileSdk = 35
 
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    val permanentKeystoreFile = file("signing-key.jks")
+    val hasPermanentKeystore = permanentKeystoreFile.exists()
+
     defaultConfig {
         applicationId = "com.screencompanions.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (ciRunNumber ?: 1) + 10
+        versionName = if (ciRunNumber != null) "2.0.$ciRunNumber" else "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        if (hasPermanentKeystore) {
+            val storePass = System.getenv("SIGNING_STORE_PASSWORD")
+                ?.takeIf { it.isNotBlank() } ?: "companionsKey2026"
+            val aliasName = System.getenv("SIGNING_KEY_ALIAS")
+                ?.takeIf { it.isNotBlank() } ?: "companions"
+            val keyPass = System.getenv("SIGNING_KEY_PASSWORD")
+                ?.takeIf { it.isNotBlank() } ?: storePass
+
+            create("permanent") {
+                storeFile = permanentKeystoreFile
+                storePassword = storePass
+                keyAlias = aliasName
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+            if (hasPermanentKeystore) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -28,10 +56,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
-        }
-        debug {
-            isMinifyEnabled = false
+            signingConfig = if (hasPermanentKeystore) {
+                signingConfigs.getByName("permanent")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

@@ -13,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +68,7 @@ import com.screencompanions.app.data.CompanionPreferences
 import com.screencompanions.app.data.CompanionSettings
 import com.screencompanions.app.engine.CharacterPack
 import com.screencompanions.app.engine.CharacterRegistry
+import com.screencompanions.app.model.GroundActivityType
 import com.screencompanions.app.model.StageCommand
 import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +88,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
         val preferences = CompanionPreferences(applicationContext)
 
         setContent {
@@ -97,7 +96,7 @@ class MainActivity : ComponentActivity() {
                     preferences = preferences,
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                     onOpenAppDetailsSettings = ::openAppDetailsSettings,
-                    onTestIconJumpOnHome = ::launchHomeAndTriggerIconJump
+                    onTestLadderOnHome = ::launchHomeAndTriggerLadderClimb
                 )
             }
         }
@@ -125,15 +124,15 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun launchHomeAndTriggerIconJump() {
+    private fun launchHomeAndTriggerLadderClimb() {
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { startActivity(homeIntent) }
         mainHandler.postDelayed({
-            CompanionRuntimeBus.sendCommand(StageCommand.HopToRandomIcon)
-        }, 480L)
+            CompanionRuntimeBus.sendCommand(StageCommand.ClimbIconWithLadder)
+        }, 520L)
     }
 }
 
@@ -142,14 +141,12 @@ private fun HangarControlScreen(
     preferences: CompanionPreferences,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAppDetailsSettings: () -> Unit,
-    onTestIconJumpOnHome: () -> Unit
+    onTestLadderOnHome: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val settings by preferences.settingsFlow.collectAsStateWithLifecycle(
-        initialValue = CompanionSettings()
-    )
+    val settings by preferences.settingsFlow.collectAsStateWithLifecycle(initialValue = CompanionSettings())
     val serviceConnected by CompanionRuntimeBus.serviceConnected.collectAsStateWithLifecycle()
     val visibilityState by CompanionRuntimeBus.visibilityState.collectAsStateWithLifecycle()
     val homePackage by CompanionRuntimeBus.detectedHomePackage.collectAsStateWithLifecycle()
@@ -160,17 +157,11 @@ private fun HangarControlScreen(
 
     LaunchedEffect(homePackage) {
         installedApps = withContext(Dispatchers.IO) {
-            queryLaunchableApps(
-                pm = context.packageManager,
-                selfPackage = context.packageName,
-                homeLauncherPackage = homePackage
-            )
+            queryLaunchableApps(context.packageManager, context.packageName, homePackage)
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -197,9 +188,8 @@ private fun HangarControlScreen(
 
             FlightDeckTriggersCard(
                 enabled = serviceConnected && !settings.manualPaused && settings.enabledCharacterIds.isNotEmpty(),
-                onWaveNow = { CompanionRuntimeBus.sendCommand(StageCommand.TriggerWave) },
-                onFlyBiplaneNow = { CompanionRuntimeBus.sendCommand(StageCommand.TriggerBiplane) },
-                onJumpHomeIcons = onTestIconJumpOnHome
+                onCommand = { CompanionRuntimeBus.sendCommand(it) },
+                onTestLadderOnHome = onTestLadderOnHome
             )
 
             CastRosterCard(
@@ -212,27 +202,19 @@ private fun HangarControlScreen(
 
             BehaviorTuningCard(
                 settings = settings,
-                onScaleCommitted = { scale ->
-                    scope.launch { preferences.setCharacterScale(scale) }
-                },
-                onEnergyCommitted = { energy ->
-                    scope.launch { preferences.setActivityEnergy(energy) }
-                },
-                onBiplaneMinutesCommitted = { mins ->
-                    scope.launch { preferences.setBiplaneIntervalMinutes(mins) }
-                }
+                onScaleCommitted = { scope.launch { preferences.setCharacterScale(it) } },
+                onEnergyCommitted = { scope.launch { preferences.setActivityEnergy(it) } },
+                onBiplaneMinutesCommitted = { scope.launch { preferences.setBiplaneIntervalMinutes(it) } }
             )
 
             QuietAppsCard(
                 quietPackages = settings.quietPackages,
                 installedApps = installedApps,
                 onOpenPicker = { showQuietAppDialog = true },
-                onRemovePackage = { pkg ->
-                    scope.launch { preferences.toggleQuietPackage(pkg, false) }
-                }
+                onRemovePackage = { pkg -> scope.launch { preferences.toggleQuietPackage(pkg, false) } }
             )
 
-            Spacer(modifier = Modifier.height(72.dp))
+            Spacer(modifier = Modifier.height(76.dp))
         }
     }
 
@@ -240,9 +222,7 @@ private fun HangarControlScreen(
         QuietAppPickerDialog(
             installedApps = installedApps,
             quietPackages = settings.quietPackages,
-            onToggleApp = { pkg, shouldMute ->
-                scope.launch { preferences.toggleQuietPackage(pkg, shouldMute) }
-            },
+            onToggleApp = { pkg, shouldMute -> scope.launch { preferences.toggleQuietPackage(pkg, shouldMute) } },
             onDismiss = { showQuietAppDialog = false }
         )
     }
@@ -280,7 +260,7 @@ private fun HangarHeaderBanner() {
                 color = Color.White
             )
             Text(
-                text = "100% Offline Passthrough Screen Cast",
+                text = "High-FPS Offline Passthrough Screen Cast",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFD6E3FF)
             )
@@ -305,9 +285,7 @@ private fun OverlayStatusCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -337,18 +315,10 @@ private fun OverlayStatusCard(
                 }
 
                 if (serviceConnected) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (manualPaused) "Paused" else "Active",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = !manualPaused,
-                            onCheckedChange = { shouldRun -> onToggleManualPause(!shouldRun) }
-                        )
-                    }
+                    Switch(
+                        checked = !manualPaused,
+                        onCheckedChange = { shouldRun -> onToggleManualPause(!shouldRun) }
+                    )
                 }
             }
 
@@ -362,29 +332,21 @@ private fun OverlayStatusCard(
                     text = buildString {
                         append("Home Launcher: ")
                         append(homePackage.ifEmpty { "Auto-detecting..." })
-                        if (liveLedgeCount > 0) {
-                            append(" • $liveLedgeCount live icon ledges")
-                        }
+                        if (liveLedgeCount > 0) append(" • $liveLedgeCount live icon ledges")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 Text(
-                    text = "On Android 13+, sideloaded APKs lock Accessibility until you allow restricted settings once in App Info:",
+                    text = "Unlock restricted settings once in App Info, then enable Screen Companions Overlay:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedButton(
-                    onClick = onOpenAppDetailsSettings,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                OutlinedButton(onClick = onOpenAppDetailsSettings, modifier = Modifier.fillMaxWidth()) {
                     Text("1. Open App Info (⋮ → Allow Restricted Settings)")
                 }
-                Button(
-                    onClick = onOpenAccessibilitySettings,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Button(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
                     Text("2. Enable \"Screen Companions Overlay\"")
                 }
             }
@@ -395,9 +357,8 @@ private fun OverlayStatusCard(
 @Composable
 private fun FlightDeckTriggersCard(
     enabled: Boolean,
-    onWaveNow: () -> Unit,
-    onFlyBiplaneNow: () -> Unit,
-    onJumpHomeIcons: () -> Unit
+    onCommand: (StageCommand) -> Unit,
+    onTestLadderOnHome: () -> Unit
 ) {
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -405,48 +366,73 @@ private fun FlightDeckTriggersCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Flight Deck — Instant Test Actions",
+                text = "Flight Deck — Instant Animation Triggers",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "Test behaviors immediately on this screen, or jump straight to your Home Screen to watch shortcut platforming.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onWaveNow,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Wave Now")
-                }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = onFlyBiplaneNow,
+                    onClick = { onCommand(StageCommand.TriggerBiplane) },
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Fly Biplane")
-                }
+                ) { Text("Red Biplane") }
+                Button(
+                    onClick = { onCommand(StageCommand.TriggerConvertible) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Convertible") }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.CAMPFIRE)) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Campfire") }
+                FilledTonalButton(
+                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.BICYCLE)) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Ride Bike") }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.BASKETBALL)) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Shoot Hoops") }
+                FilledTonalButton(
+                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.READING_LAMP)) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Lamp & Book") }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = { onCommand(StageCommand.TriggerWave) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Wave") }
+                FilledTonalButton(
+                    onClick = { onCommand(StageCommand.TriggerActivity(GroundActivityType.BONK_FALL)) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Bonk & Fall") }
             }
 
             OutlinedButton(
-                onClick = onJumpHomeIcons,
+                onClick = onTestLadderOnHome,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Go Home & Jump Across Shortcuts")
+                Text("Go Home & Climb Shortcut With Ladder")
             }
         }
     }
@@ -464,9 +450,7 @@ private fun CastRosterCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -479,10 +463,7 @@ private fun CastRosterCard(
                 val manifest = pack.manifest
                 val isEnabled = manifest.id in enabledIds
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(48.dp)
@@ -500,57 +481,25 @@ private fun CastRosterCard(
                             Text(
                                 text = manifest.displayName.take(2).uppercase(),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
-
                     Spacer(modifier = Modifier.width(12.dp))
-
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("${index + 1}. ${manifest.displayName}", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${index + 1}. ${manifest.displayName}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = manifest.subtitle,
+                            manifest.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
                     Switch(
                         checked = isEnabled,
-                        onCheckedChange = { checked -> onToggleCharacter(manifest.id, checked) }
+                        onCheckedChange = { onToggleCharacter(manifest.id, it) }
                     )
                 }
-
-                if (index < packs.lastIndex) {
-                    HorizontalDivider()
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = "+ Next Cast Slot Ready — drop new CharacterPack modules into CharacterRegistry one at a time.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (index < packs.lastIndex) HorizontalDivider()
             }
         }
     }
@@ -563,12 +512,8 @@ private fun BehaviorTuningCard(
     onEnergyCommitted: (Float) -> Unit,
     onBiplaneMinutesCommitted: (Int) -> Unit
 ) {
-    var scaleDraft by remember(settings.characterScale) {
-        mutableFloatStateOf(settings.characterScale)
-    }
-    var energyDraft by remember(settings.activityEnergy) {
-        mutableFloatStateOf(settings.activityEnergy)
-    }
+    var scaleDraft by remember(settings.characterScale) { mutableFloatStateOf(settings.characterScale) }
+    var energyDraft by remember(settings.activityEnergy) { mutableFloatStateOf(settings.activityEnergy) }
     var biplaneDraft by remember(settings.biplaneIntervalMinutes) {
         mutableFloatStateOf(settings.biplaneIntervalMinutes.toFloat())
     }
@@ -579,28 +524,15 @@ private fun BehaviorTuningCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Flight & Behavior Tuning",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Text("Flight & Behavior Tuning", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
             Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Character & Biplane Size", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${((scaleDraft * 100f).roundToInt())}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Character & Vehicle Size")
+                    Text("${(scaleDraft * 100f).roundToInt()}%", fontWeight = FontWeight.Bold)
                 }
                 Slider(
                     value = scaleDraft,
@@ -611,16 +543,9 @@ private fun BehaviorTuningCard(
             }
 
             Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Roam & Jump Energy", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${((energyDraft * 100f).roundToInt())}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Roam & Activity Energy")
+                    Text("${(energyDraft * 100f).roundToInt()}%", fontWeight = FontWeight.Bold)
                 }
                 Slider(
                     value = energyDraft,
@@ -631,16 +556,9 @@ private fun BehaviorTuningCard(
             }
 
             Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Biplane Flyby Every", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "~${biplaneDraft.roundToInt()} min",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Biplane / Convertible Every")
+                    Text("~${biplaneDraft.roundToInt()} min", fontWeight = FontWeight.Bold)
                 }
                 Slider(
                     value = biplaneDraft,
@@ -660,9 +578,7 @@ private fun QuietAppsCard(
     onOpenPicker: () -> Unit,
     onRemovePackage: (String) -> Unit
 ) {
-    val labelMap = remember(installedApps) {
-        installedApps.associate { it.packageName to it.label }
-    }
+    val labelMap = remember(installedApps) { installedApps.associate { it.packageName to it.label } }
 
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -670,9 +586,7 @@ private fun QuietAppsCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -680,12 +594,6 @@ private fun QuietAppsCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "Full-screen apps and videos already hide companions automatically. Add any extra apps here where you always want a clear screen.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             if (quietPackages.isNotEmpty()) {
                 quietPackages.sorted().forEach { pkg ->
                     Row(
@@ -697,31 +605,16 @@ private fun QuietAppsCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = labelMap[pkg] ?: pkg,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (labelMap.containsKey(pkg)) {
-                                Text(
-                                    text = pkg,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        TextButton(onClick = { onRemovePackage(pkg) }) {
-                            Text("Remove")
-                        }
+                        Text(
+                            text = labelMap[pkg] ?: pkg,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(onClick = { onRemovePackage(pkg) }) { Text("Remove") }
                     }
                 }
             }
-
-            OutlinedButton(
-                onClick = onOpenPicker,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            OutlinedButton(onClick = onOpenPicker, modifier = Modifier.fillMaxWidth()) {
                 Text("Choose Quiet Apps")
             }
         }
@@ -736,15 +629,10 @@ private fun QuietAppPickerDialog(
     onDismiss: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-
     val filteredApps = remember(installedApps, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            installedApps
-        } else {
-            installedApps.filter {
-                it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-            }
+        if (q.isEmpty()) installedApps else installedApps.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
     }
 
@@ -760,12 +648,7 @@ private fun QuietAppPickerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp)
-                ) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().height(300.dp)) {
                     items(filteredApps, key = { it.packageName }) { app ->
                         val isQuiet = app.packageName in quietPackages
                         Row(
@@ -777,17 +660,13 @@ private fun QuietAppPickerDialog(
                         ) {
                             Checkbox(
                                 checked = isQuiet,
-                                onCheckedChange = { checked -> onToggleApp(app.packageName, checked) }
+                                onCheckedChange = { onToggleApp(app.packageName, it) }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                Text(app.label, fontWeight = FontWeight.Medium)
                                 Text(
-                                    text = app.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = app.packageName,
+                                    app.packageName,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -797,11 +676,7 @@ private fun QuietAppPickerDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done")
-            }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
 }
 
@@ -812,10 +687,7 @@ private fun queryLaunchableApps(
 ): List<InstalledAppItem> {
     val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     val resolves = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.queryIntentActivities(
-            launcherIntent,
-            PackageManager.ResolveInfoFlags.of(0L)
-        )
+        pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
     } else {
         @Suppress("DEPRECATION")
         pm.queryIntentActivities(launcherIntent, 0)

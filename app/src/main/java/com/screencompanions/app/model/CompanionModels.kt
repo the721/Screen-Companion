@@ -65,8 +65,19 @@ enum class VisibilityState(
     )
 }
 
+enum class GroundActivityType {
+    NONE,
+    CAMPFIRE,
+    READING_LAMP,
+    BASKETBALL,
+    BICYCLE,
+    BONK_FALL
+}
+
 sealed interface StageCommand {
     data object TriggerWave : StageCommand
     data object TriggerBiplane : StageCommand
-    data object HopToRandomIcon : StageCommand
+    data object TriggerConvertible : StageCommand
+    data object ClimbIconWithLadder : StageCommand
+    data class TriggerActivity(val activity: GroundActivityType) : StageCommand
 }

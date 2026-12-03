@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.util.DisplayMetrics
 import android.view.Gravity
@@ -35,6 +36,7 @@ class CompanionAccessibilityService : AccessibilityService() {
     private var serviceScope: CoroutineScope? = null
 
     private var currentBottomInsetPx: Int = 0
+    private val windowScratchRect = Rect()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -50,9 +52,11 @@ class CompanionAccessibilityService : AccessibilityService() {
         val stage = CompanionStageView(this)
         stageView = stage
 
-        val guard = VisibilityGuard(this) { newState ->
-            stage.onVisibilityChanged(newState)
-        }
+        val guard = VisibilityGuard(
+            context = this,
+            onScreenWoke = { dispatchCurrentWindowSnapshot(null) },
+            onStateChanged = { newState -> stage.onVisibilityChanged(newState) }
+        )
         visibilityGuard = guard
 
         attachTrustedPassthroughOverlay(stage)
@@ -95,9 +99,7 @@ class CompanionAccessibilityService : AccessibilityService() {
         dispatchCurrentWindowSnapshot(null)
     }
 
-    override fun onInterrupt() {
-        // Passthrough visual overlay emits no spoken feedback to interrupt
-    }
+    override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
         teardownOverlayAndComponents()
@@ -175,14 +177,22 @@ class CompanionAccessibilityService : AccessibilityService() {
         val scanner = homeIconScanner ?: return
         val guard = visibilityGuard ?: return
 
+        val metrics = CompanionRuntimeBus.screenMetrics.value
+        val minMainWidth = (metrics.widthPx * 0.55f).toInt()
+        val minMainHeight = (metrics.heightPx * 0.45f).toInt()
+
         val interactiveWindows = runCatching { windows.orEmpty() }.getOrDefault(emptyList())
         val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
 
-        val topAppPkg = interactiveWindows
-            .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            ?.root?.packageName?.toString()
+        val mainAppWindow = interactiveWindows.firstOrNull { win ->
+            if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@firstOrNull false
+            val pkg = win.root?.packageName?.toString().orEmpty()
+            if (pkg.isEmpty() || pkg in IGNORED_TRANSIENT_PACKAGES) return@firstOrNull false
+            win.getBoundsInScreen(windowScratchRect)
+            windowScratchRect.width() >= minMainWidth && windowScratchRect.height() >= minMainHeight
+        }
 
-        val candidatePkg = topAppPkg
+        val candidatePkg = mainAppWindow?.root?.packageName?.toString()
             ?: activeRoot?.packageName?.toString()
             ?: event?.packageName?.toString()
             ?: CompanionRuntimeBus.activePackage.value
@@ -197,19 +207,19 @@ class CompanionAccessibilityService : AccessibilityService() {
             CompanionRuntimeBus.updateActivePackage(resolvedPkg)
         }
 
+        val effectiveRoot = mainAppWindow?.root ?: activeRoot
         val isHome = scanner.isLauncherPackage(resolvedPkg)
         if (isHome) {
-            scanner.onHomeWindowEvent(activeRoot, interactiveWindows)
+            scanner.onHomeWindowEvent(effectiveRoot, interactiveWindows)
         } else {
             scanner.clearElevatedLedges()
         }
 
-        val metrics = CompanionRuntimeBus.screenMetrics.value
         guard.onWindowContextUpdated(
             foregroundPackage = resolvedPkg,
             isHomeLauncher = isHome,
             interactiveWindows = interactiveWindows,
-            rootNode = activeRoot,
+            rootNode = effectiveRoot,
             screenWidth = metrics.widthPx,
             screenHeight = metrics.heightPx
         )
@@ -240,7 +250,9 @@ class CompanionAccessibilityService : AccessibilityService() {
         private val IGNORED_TRANSIENT_PACKAGES = setOf(
             "com.android.systemui",
             "com.samsung.android.honeyboard",
-            "com.google.android.inputmethod.latin"
+            "com.google.android.inputmethod.latin",
+            "com.samsung.android.app.cocktailbarservice",
+            "com.samsung.android.sidegesturepad"
         )
     }
 }

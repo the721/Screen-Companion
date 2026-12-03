@@ -45,6 +45,12 @@ class ScarfPhysics(
         color = Color.parseColor("#1F2430")
     }
 
+    fun reset() {
+        initialized = false
+        ribbonPath.reset()
+        shadePath.reset()
+    }
+
     fun snapToAnchor(anchorX: Float, anchorY: Float, trailingDir: Int, segmentLengthPx: Float) {
         val dir = if (trailingDir >= 0) 1f else -1f
         for (i in 0 until nodeCount) {
@@ -76,16 +82,16 @@ class ScarfPhysics(
             hypot(
                 (anchorX - nodeX[0]).toDouble(),
                 (anchorY - nodeY[0]).toDouble()
-            ) > segLen * 4.5f
+            ) > segLen * 2.5f
         ) {
             snapToAnchor(anchorX, anchorY, trailingDir, segLen)
             return
         }
 
-        val flutterSpeed = (5.8f + windStrengthDpPerSec * 0.045f).coerceAtMost(14f)
+        val flutterSpeed = (6.5f + windStrengthDpPerSec * 0.05f).coerceAtMost(16f)
         windPhase = (windPhase + dt * flutterSpeed) % (Math.PI.toFloat() * 20f)
 
-        val steps = if (dt > 0.024f) 2 else 1
+        val steps = if (dt > 0.018f) 2 else 1
         val subDt = dt / steps
 
         val windPushPx = dir * windStrengthDpPerSec * unit * subDt

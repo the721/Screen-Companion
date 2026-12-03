@@ -21,6 +21,7 @@ import com.screencompanions.app.state.CompanionRuntimeBus
 
 class VisibilityGuard(
     private val context: Context,
+    private val onScreenWoke: () -> Unit,
     private val onStateChanged: (VisibilityState) -> Unit
 ) {
     private val powerManager = context.getSystemService(PowerManager::class.java)
@@ -30,9 +31,8 @@ class VisibilityGuard(
 
     private var isScreenInteractive: Boolean = true
     private var isDeviceLocked: Boolean = false
-    private var isImmersiveFullscreen: Boolean = false
     private var insetsShowStatusBar: Boolean = true
-    private var windowsShowStatusBar: Boolean = true
+    private var isImmersiveFullscreen: Boolean = false
 
     private var hasMovieAudioStream: Boolean = false
     private var hasGeneralMediaAudioStream: Boolean = false
@@ -41,6 +41,7 @@ class VisibilityGuard(
     private var activePackage: String = ""
     private var isOnHomeLauncher: Boolean = false
     private var lastVideoTreeScanMs: Long = 0L
+    private var lastPublishedState: VisibilityState? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -53,6 +54,9 @@ class VisibilityGuard(
                 Intent.ACTION_USER_PRESENT -> {
                     refreshLockAndScreenState()
                     evaluateAndPublish()
+                    if (isScreenInteractive && !isDeviceLocked) {
+                        onScreenWoke()
+                    }
                 }
             }
         }
@@ -66,6 +70,7 @@ class VisibilityGuard(
     }
 
     fun start() {
+        lastPublishedState = null
         refreshLockAndScreenState()
 
         val filter = IntentFilter().apply {
@@ -115,12 +120,6 @@ class VisibilityGuard(
         val pkgChanged = activePackage != foregroundPackage
         activePackage = foregroundPackage
         isOnHomeLauncher = isHomeLauncher
-
-        windowsShowStatusBar = detectSystemTopBarWindow(
-            windows = interactiveWindows,
-            screenWidth = screenWidth,
-            screenHeight = screenHeight
-        )
         recomputeFullscreenFlag()
 
         if (isHomeLauncher) {
@@ -136,6 +135,7 @@ class VisibilityGuard(
             }
         }
 
+        val _unused = interactiveWindows
         evaluateAndPublish()
     }
 
@@ -150,7 +150,7 @@ class VisibilityGuard(
     }
 
     private fun recomputeFullscreenFlag() {
-        isImmersiveFullscreen = !isOnHomeLauncher && (!insetsShowStatusBar || !windowsShowStatusBar)
+        isImmersiveFullscreen = !isOnHomeLauncher && !insetsShowStatusBar
     }
 
     private fun updateAudioSignals(configs: List<AudioPlaybackConfiguration>) {
@@ -160,34 +160,6 @@ class VisibilityGuard(
         hasGeneralMediaAudioStream = configs.any { cfg ->
             cfg.audioAttributes.usage == AudioAttributes.USAGE_MEDIA
         }
-    }
-
-    private fun detectSystemTopBarWindow(
-        windows: List<AccessibilityWindowInfo>,
-        screenWidth: Int,
-        screenHeight: Int
-    ): Boolean {
-        if (windows.isEmpty()) return insetsShowStatusBar
-        val rect = Rect()
-        var fullScreenAppCoversTop = false
-        var hasTopSystemBar = false
-
-        for (window in windows) {
-            window.getBoundsInScreen(rect)
-            when (window.type) {
-                AccessibilityWindowInfo.TYPE_SYSTEM -> {
-                    if (rect.top <= 4 && rect.width() >= screenWidth / 2 && rect.height() in 12..260) {
-                        hasTopSystemBar = true
-                    }
-                }
-                AccessibilityWindowInfo.TYPE_APPLICATION -> {
-                    if (rect.top == 0 && rect.height() >= screenHeight - 4 && rect.width() >= screenWidth - 4) {
-                        fullScreenAppCoversTop = true
-                    }
-                }
-            }
-        }
-        return hasTopSystemBar || !fullScreenAppCoversTop
     }
 
     private fun scanForExplicitVideoPlayerNode(
@@ -252,7 +224,8 @@ class VisibilityGuard(
             else -> VisibilityState.ACTIVE_APP
         }
 
-        if (CompanionRuntimeBus.visibilityState.value != nextState) {
+        if (lastPublishedState != nextState) {
+            lastPublishedState = nextState
             CompanionRuntimeBus.updateVisibilityState(nextState)
             onStateChanged(nextState)
         }

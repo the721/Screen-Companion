@@ -23,14 +23,14 @@ object ShortcutGeometryExtractor {
         }
 
         val density = metrics.density.coerceAtLeast(1f)
-        val minCellPx = 40f * density
-        val maxCellWidthPx = 118f * density
-        val maxCellHeightPx = 148f * density
-        val maxWidgetShortcutPx = 115f * density
-        val topSafeY = 20f * density
-        val bottomSafeY = metrics.floorY + (8f * density)
+        val minCellPx = 42f * density
+        val maxCellWidthPx = 114f * density
+        val maxCellHeightPx = 146f * density
+        val maxWidgetShortcutPx = 112f * density
+        val topSafeY = 28f * density
+        val bottomSafeY = metrics.floorY + (12f * density)
 
-        val candidates = ArrayList<RawShortcutCandidate>(36)
+        val candidates = ArrayList<RawShortcutCandidate>(40)
         val scratchRect = Rect()
         val childScratchRect = Rect()
         var visitedNodes = 0
@@ -64,13 +64,18 @@ object ShortcutGeometryExtractor {
                 )
             ) {
                 val label = extractCleanLabel(node)
-                val visualBounds = computeVisualIconBounds(
-                    node = node,
-                    cellRect = scratchRect,
-                    childScratch = childScratchRect,
-                    density = density
-                )
-                candidates.add(RawShortcutCandidate(bounds = visualBounds, label = label))
+                if (!label.equals("Search", ignoreCase = true) &&
+                    !label.equals("Voice search", ignoreCase = true) &&
+                    !label.equals("More options", ignoreCase = true)
+                ) {
+                    val visualBounds = computeVisualIconBounds(
+                        node = node,
+                        cellRect = scratchRect,
+                        childScratch = childScratchRect,
+                        density = density
+                    )
+                    candidates.add(RawShortcutCandidate(bounds = visualBounds, label = label))
+                }
                 return
             }
 
@@ -84,7 +89,7 @@ object ShortcutGeometryExtractor {
 
         if (candidates.isEmpty()) return emptyList()
 
-        val deduplicated = deduplicateOverlapping(candidates, mergeRadiusPx = 26f * density)
+        val deduplicated = deduplicateOverlapping(candidates, mergeRadiusPx = 28f * density)
         val gridSnapPx = (36f * density).coerceAtLeast(1f)
 
         return deduplicated
@@ -127,7 +132,7 @@ object ShortcutGeometryExtractor {
         if (h < minCellPx || h > maxCellHeightPx) return false
 
         val aspect = w / h
-        if (aspect < 0.42f || aspect > 1.45f) return false
+        if (aspect < 0.45f || aspect > 1.35f) return false
 
         if (rect.top < topSafeY || rect.bottom > bottomSafeY) return false
 
@@ -145,26 +150,31 @@ object ShortcutGeometryExtractor {
     ): RectF {
         val innerImage = findInnerIconImageBounds(node, childScratch, density)
         if (innerImage != null) {
-            return innerImage
+            return RectF(
+                innerImage.left + 2f * density,
+                innerImage.top + 6f * density,
+                innerImage.right - 2f * density,
+                innerImage.bottom - 2f * density
+            )
         }
 
         val cellW = cellRect.width().toFloat()
         val cellH = cellRect.height().toFloat()
 
-        val minCapPx = 44f * density
-        val maxCapPx = 64f * density
-        val iconSize = (cellW * 0.68f).coerceIn(minCapPx, min(maxCapPx, cellW))
+        // Calibrated from physical One UI grid measurements: squircle is ~54dp inside ~78x102dp cell
+        val iconSize = (cellW * 0.66f).coerceIn(46f * density, min(58f * density, cellW))
 
-        val topPadding = if (cellH > iconSize * 1.18f) {
-            ((cellH - iconSize) * 0.14f).coerceIn(0f, 8f * density)
+        // Trim top notification-badge headroom (~16.5dp) so paws rest directly on the visual squircle cap
+        val topInset = if (cellH > iconSize * 1.15f) {
+            ((cellH - iconSize) * 0.46f).coerceIn(15.5f * density, 20f * density)
         } else {
-            0f
+            8f * density
         }
 
         val centerX = cellRect.exactCenterX()
         val left = centerX - (iconSize * 0.5f)
         val right = centerX + (iconSize * 0.5f)
-        val top = cellRect.top + topPadding
+        val top = cellRect.top + topInset
         val bottom = min(cellRect.bottom.toFloat(), top + iconSize)
 
         return RectF(left, top, right, bottom)
@@ -175,8 +185,8 @@ object ShortcutGeometryExtractor {
         scratch: Rect,
         density: Float
     ): RectF? {
-        val minImgPx = 36f * density
-        val maxImgPx = 82f * density
+        val minImgPx = 38f * density
+        val maxImgPx = 76f * density
         val count = min(parent.childCount, 6)
 
         for (i in 0 until count) {

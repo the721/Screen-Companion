@@ -25,10 +25,12 @@ class BiplaneEvent : SpecialEventController {
     private var pitchDeg: Float = 0f
     private var elapsedSec: Float = 0f
     private var propAngleDeg: Float = 0f
+    private var activeScale: Float = 1f
 
     private val puffX = FloatArray(MAX_PUFFS)
     private val puffY = FloatArray(MAX_PUFFS)
     private val puffAge = FloatArray(MAX_PUFFS) { -1f }
+    private val puffPhase = FloatArray(MAX_PUFFS)
     private var nextPuffIndex = 0
     private var puffSpawnTimer = 0f
 
@@ -44,25 +46,35 @@ class BiplaneEvent : SpecialEventController {
         strokeCap = Paint.Cap.ROUND
         color = Color.parseColor("#1F2430")
     }
-    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#5B7553")
+    private val strutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#3B2818")
     }
-    private val wingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#E9C46A")
-    }
-    private val nosePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#C89B3C")
-    }
-    private val accentRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fuselageRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.parseColor("#D62828")
     }
-    private val accentBluePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fuselageShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#264653")
+        color = Color.parseColor("#A4161A")
+    }
+    private val wingRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#E63946")
+    }
+    private val wingCreamTrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#FFF3B0")
+    }
+    private val cowlBrassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#E9C46A")
+    }
+    private val roundelNavyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#1D3557")
     }
     private val furWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -82,11 +94,22 @@ class BiplaneEvent : SpecialEventController {
     }
     private val propBlurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(85, 235, 242, 248)
+        color = Color.argb(90, 238, 244, 250)
     }
-    private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val smokeShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.WHITE
+        color = Color.parseColor("#CBD5E1")
+    }
+    private val smokeCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F8FAFC")
+    }
+
+    fun reset() {
+        cockpitScarf.reset()
+        for (i in 0 until MAX_PUFFS) {
+            puffAge[i] = -1f
+        }
     }
 
     override fun start(
@@ -96,8 +119,9 @@ class BiplaneEvent : SpecialEventController {
         scale: Float
     ) {
         val d = metrics.density.coerceAtLeast(1f)
+        activeScale = scale
         val unit = d * scale
-        val margin = 95f * unit
+        val margin = 92f * unit
 
         flightDir = if (exitSide < 0) 1 else -1
         reEntrySide = if (flightDir > 0) 1 else -1
@@ -114,7 +138,7 @@ class BiplaneEvent : SpecialEventController {
             puffAge[i] = -1f
         }
 
-        val collarX = planeX - flightDir * (8f * unit)
+        val collarX = planeX - flightDir * (7.5f * unit)
         val collarY = planeY - (10f * unit)
         cockpitScarf.snapToAnchor(
             anchorX = collarX,
@@ -126,51 +150,58 @@ class BiplaneEvent : SpecialEventController {
 
     override fun update(dt: Float, metrics: ScreenMetrics): Boolean {
         val d = metrics.density.coerceAtLeast(1f)
+        activeScale = CompanionRuntimeBus.characterScale.value
+        val unit = d * activeScale
+
         elapsedSec += dt
-        propAngleDeg = (propAngleDeg + dt * 1380f) % 360f
+        propAngleDeg = (propAngleDeg + dt * 960f) % 360f
 
         val cruiseSpeedPx = CRUISE_SPEED_DP_PER_SEC * d
         val vx = flightDir * cruiseSpeedPx
         planeX += vx * dt
 
-        val waveAmp = 18f * d
-        val waveFreq = 2.15f
+        val waveAmp = 11f * d
+        val waveFreq = 1.45f
         val progress = (planeX / metrics.widthPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-        val saluteDip = if (progress in 0.35f..0.68f) {
-            -sin(((progress - 0.35f) / 0.33f) * Math.PI.toFloat()) * (14f * d)
+        val saluteClimb = if (progress in 0.34f..0.68f) {
+            -sin(((progress - 0.34f) / 0.34f) * Math.PI.toFloat()) * (9f * d)
         } else {
             0f
         }
 
-        val targetY = baseAltitudeY + sin(elapsedSec * waveFreq) * waveAmp + saluteDip
+        val targetY = baseAltitudeY + sin(elapsedSec * waveFreq) * waveAmp + saluteClimb
         val vy = (targetY - planeY) / dt.coerceAtLeast(0.008f)
         planeY = targetY
 
         val targetPitch = Math.toDegrees(atan2(vy.toDouble(), abs(vx).toDouble())).toFloat()
-            .coerceIn(-14f, 14f)
-        pitchDeg += (targetPitch - pitchDeg) * (dt * 10f).coerceAtMost(1f)
+            .coerceIn(-10f, 10f)
+        pitchDeg += (targetPitch - pitchDeg) * (dt * 7f).coerceAtMost(1f)
 
         puffSpawnTimer += dt
-        if (puffSpawnTimer >= 0.095f) {
+        if (puffSpawnTimer >= PUFF_SPAWN_INTERVAL_SEC) {
             puffSpawnTimer = 0f
-            puffX[nextPuffIndex] = planeX - flightDir * (16f * d)
-            puffY[nextPuffIndex] = planeY + (4f * d)
+            puffX[nextPuffIndex] = planeX - flightDir * (34f * unit)
+            puffY[nextPuffIndex] = planeY + (4.5f * unit)
             puffAge[nextPuffIndex] = 0f
+            puffPhase[nextPuffIndex] = Random.nextFloat() * 6.28f
             nextPuffIndex = (nextPuffIndex + 1) % MAX_PUFFS
         }
+
         for (i in 0 until MAX_PUFFS) {
-            if (puffAge[i] >= 0f) {
-                puffAge[i] += dt
-                puffX[i] -= flightDir * (22f * d) * dt
-                puffY[i] -= (8f * d) * dt
-                if (puffAge[i] > PUFF_LIFETIME_SEC) {
+            val age = puffAge[i]
+            if (age >= 0f) {
+                val nextAge = age + dt
+                if (nextAge >= PUFF_LIFETIME_SEC) {
                     puffAge[i] = -1f
+                } else {
+                    puffAge[i] = nextAge
+                    puffX[i] -= flightDir * (10f * d) * dt
+                    val curlY = (-6.5f + sin(nextAge * 3.8f + puffPhase[i]) * 4.5f) * d
+                    puffY[i] += curlY * dt
                 }
             }
         }
 
-        val scale = CompanionRuntimeBus.characterScale.value
-        val unit = d * scale
         val collarWorldX = planeX - flightDir * (6.5f * unit)
         val collarWorldY = planeY - (9.5f * unit)
 
@@ -180,12 +211,12 @@ class BiplaneEvent : SpecialEventController {
             anchorY = collarWorldY,
             trailingDir = -flightDir,
             density = d,
-            scale = scale,
-            windStrengthDpPerSec = 135f,
-            segmentLengthDp = 4.9f
+            scale = activeScale,
+            windStrengthDpPerSec = 95f,
+            segmentLengthDp = 4.8f
         )
 
-        val exitMargin = 110f * unit
+        val exitMargin = 135f * unit
         return if (flightDir > 0) {
             planeX <= metrics.widthPx + exitMargin
         } else {
@@ -196,39 +227,50 @@ class BiplaneEvent : SpecialEventController {
     override fun draw(canvas: Canvas, metrics: ScreenMetrics, scale: Float) {
         val d = metrics.density.coerceAtLeast(1f)
         val u = d * scale
-        outlinePaint.strokeWidth = (1.6f * u).coerceAtLeast(1.6f)
+        outlinePaint.strokeWidth = (1.55f * u).coerceAtLeast(1.5f)
+        strutPaint.strokeWidth = (1.8f * u).coerceAtLeast(1.6f)
 
-        for (i in 0 until MAX_PUFFS) {
-            val age = puffAge[i]
+        for (step in 0 until MAX_PUFFS) {
+            val idx = (nextPuffIndex + step) % MAX_PUFFS
+            val age = puffAge[idx]
             if (age >= 0f) {
                 val t = (age / PUFF_LIFETIME_SEC).coerceIn(0f, 1f)
-                val alpha = ((1f - t) * 145f).toInt().coerceIn(0, 255)
-                puffPaint.alpha = alpha
-                val radius = (3.2f + 6.5f * t) * u
-                canvas.drawCircle(puffX[i], puffY[i], radius, puffPaint)
+                val fade = (1f - t) * (1f - t * 0.45f)
+                val radius = (2.8f + 7.8f * t) * u
+
+                smokeShadowPaint.alpha = (fade * 145f).toInt().coerceIn(0, 255)
+                smokeCorePaint.alpha = (fade * 205f).toInt().coerceIn(0, 255)
+
+                canvas.drawCircle(puffX[idx], puffY[idx] + 1.2f * u, radius, smokeShadowPaint)
+                canvas.drawCircle(
+                    puffX[idx] + flightDir * (0.8f * u),
+                    puffY[idx] - 0.8f * u,
+                    radius * 0.86f,
+                    smokeCorePaint
+                )
             }
         }
 
-        cockpitScarf.draw(canvas, density = d, scale = scale, baseHalfWidthDp = 2.8f)
+        cockpitScarf.draw(canvas, density = d, scale = scale, baseHalfWidthDp = 2.7f)
 
         canvas.save()
         canvas.translate(planeX, planeY)
         canvas.scale(flightDir.toFloat(), 1f)
         canvas.rotate(pitchDeg)
 
-        canvas.drawLine(4f * u, 7f * u, 9f * u, 18f * u, outlinePaint)
-        canvas.drawLine(-4f * u, 7f * u, 7f * u, 18f * u, outlinePaint)
+        canvas.drawLine(4f * u, 7f * u, 9f * u, 18f * u, strutPaint)
+        canvas.drawLine(-4f * u, 7f * u, 7f * u, 18f * u, strutPaint)
         canvas.drawCircle(8f * u, 19.5f * u, 5.2f * u, earBlackPaint)
         canvas.drawCircle(8f * u, 19.5f * u, 5.2f * u, outlinePaint)
-        canvas.drawCircle(8f * u, 19.5f * u, 2.0f * u, wingPaint)
+        canvas.drawCircle(8f * u, 19.5f * u, 2.1f * u, wingCreamTrimPaint)
 
         tailFinPath.reset()
         tailFinPath.moveTo(-36f * u, -2f * u)
-        tailFinPath.lineTo(-44f * u, -15f * u)
-        tailFinPath.lineTo(-33f * u, -14f * u)
+        tailFinPath.lineTo(-44f * u, -15.5f * u)
+        tailFinPath.lineTo(-33f * u, -14.2f * u)
         tailFinPath.lineTo(-27f * u, -2f * u)
         tailFinPath.close()
-        canvas.drawPath(tailFinPath, accentRedPaint)
+        canvas.drawPath(tailFinPath, fuselageShadePaint)
         canvas.drawPath(tailFinPath, outlinePaint)
 
         fuselagePath.reset()
@@ -238,40 +280,43 @@ class BiplaneEvent : SpecialEventController {
         fuselagePath.quadTo(30f * u, 9f * u, 20f * u, 9f * u)
         fuselagePath.lineTo(-39f * u, 4f * u)
         fuselagePath.close()
-        canvas.drawPath(fuselagePath, bodyPaint)
+        canvas.drawPath(fuselagePath, fuselageRedPaint)
+        canvas.drawRoundRect(-36f * u, 1.8f * u, 22f * u, 7.8f * u, 3f * u, 3f * u, fuselageShadePaint)
         canvas.drawPath(fuselagePath, outlinePaint)
 
-        canvas.drawCircle(-19f * u, 1.2f * u, 4.6f * u, accentBluePaint)
-        canvas.drawCircle(-19f * u, 1.2f * u, 2.8f * u, furWhitePaint)
-        canvas.drawCircle(-19f * u, 1.2f * u, 1.3f * u, accentRedPaint)
+        canvas.drawCircle(-19f * u, 0.8f * u, 4.8f * u, furWhitePaint)
+        canvas.drawCircle(-19f * u, 0.8f * u, 3.5f * u, roundelNavyPaint)
+        canvas.drawCircle(-19f * u, 0.8f * u, 1.5f * u, fuselageRedPaint)
 
-        canvas.drawRoundRect(21f * u, -8.5f * u, 30.5f * u, 8.5f * u, 3.5f * u, 3.5f * u, nosePaint)
-        canvas.drawRoundRect(21f * u, -8.5f * u, 30.5f * u, 8.5f * u, 3.5f * u, 3.5f * u, outlinePaint)
+        canvas.drawRoundRect(21.5f * u, -8.5f * u, 30.5f * u, 8.5f * u, 3.5f * u, 3.5f * u, cowlBrassPaint)
+        canvas.drawRoundRect(21.5f * u, -8.5f * u, 30.5f * u, 8.5f * u, 3.5f * u, 3.5f * u, outlinePaint)
 
         val progress = (planeX / metrics.widthPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-        val isSaluting = progress in 0.35f..0.68f
+        val isSaluting = progress in 0.34f..0.68f
         drawPilotAceInCockpit(canvas, u, isSaluting)
 
-        canvas.drawRoundRect(-11f * u, 4.5f * u, 19f * u, 9.8f * u, 2.6f * u, 2.6f * u, wingPaint)
+        canvas.drawRoundRect(-11f * u, 4.5f * u, 19f * u, 9.8f * u, 2.6f * u, 2.6f * u, wingRedPaint)
+        canvas.drawRoundRect(-9.5f * u, 5.2f * u, 17.5f * u, 6.8f * u, 1f * u, 1f * u, wingCreamTrimPaint)
         canvas.drawRoundRect(-11f * u, 4.5f * u, 19f * u, 9.8f * u, 2.6f * u, 2.6f * u, outlinePaint)
 
-        canvas.drawLine(-6f * u, -18f * u, -5f * u, 5f * u, outlinePaint)
-        canvas.drawLine(13f * u, -18f * u, 12f * u, 5f * u, outlinePaint)
+        canvas.drawLine(-6f * u, -18f * u, -5f * u, 5f * u, strutPaint)
+        canvas.drawLine(13f * u, -18f * u, 12f * u, 5f * u, strutPaint)
 
-        canvas.drawRoundRect(-14f * u, -23.5f * u, 23f * u, -17.5f * u, 3f * u, 3f * u, wingPaint)
+        canvas.drawRoundRect(-14f * u, -23.5f * u, 23f * u, -17.5f * u, 3f * u, 3f * u, wingRedPaint)
+        canvas.drawRoundRect(-12f * u, -22.5f * u, 21f * u, -20.8f * u, 1f * u, 1f * u, wingCreamTrimPaint)
         canvas.drawRoundRect(-14f * u, -23.5f * u, 23f * u, -17.5f * u, 3f * u, 3f * u, outlinePaint)
 
         canvas.drawOval(31.5f * u, -16f * u, 35.5f * u, 16f * u, propBlurPaint)
-        val bladeHalfSpan = (cos(Math.toRadians(propAngleDeg.toDouble())).toFloat() * 15f * u)
-        canvas.drawLine(33.5f * u, -bladeHalfSpan, 33.5f * u, bladeHalfSpan, outlinePaint)
-        canvas.drawCircle(32.5f * u, 0f, 2.3f * u, accentRedPaint)
-        canvas.drawCircle(32.5f * u, 0f, 2.3f * u, outlinePaint)
+        val bladeHalfSpan = cos(Math.toRadians(propAngleDeg.toDouble())).toFloat() * 15f * u
+        canvas.drawLine(33.5f * u, -bladeHalfSpan, 33.5f * u, bladeHalfSpan, strutPaint)
+        canvas.drawCircle(32.5f * u, 0f, 2.4f * u, cowlBrassPaint)
+        canvas.drawCircle(32.5f * u, 0f, 2.4f * u, outlinePaint)
 
         canvas.restore()
     }
 
     private fun drawPilotAceInCockpit(canvas: Canvas, u: Float, isSaluting: Boolean) {
-        canvas.drawRoundRect(-8.5f * u, -11.5f * u, 3.5f * u, -7f * u, 2f * u, 2f * u, accentRedPaint)
+        canvas.drawRoundRect(-8.5f * u, -11.5f * u, 3.5f * u, -7f * u, 2f * u, 2f * u, fuselageShadePaint)
         canvas.drawRoundRect(-8.5f * u, -11.5f * u, 3.5f * u, -7f * u, 2f * u, 2f * u, outlinePaint)
 
         canvas.drawOval(-8.5f * u, -22f * u, 4.5f * u, -10f * u, furWhitePaint)
@@ -286,20 +331,20 @@ class BiplaneEvent : SpecialEventController {
         canvas.drawArc(-8.8f * u, -22.8f * u, 4.2f * u, -11f * u, 165f, 195f, true, helmetLeatherPaint)
         canvas.drawArc(-8.8f * u, -22.8f * u, 4.2f * u, -11f * u, 165f, 195f, true, outlinePaint)
 
-        canvas.drawRoundRect(0.2f * u, -20.2f * u, 5.2f * u, -16.2f * u, 1.4f * u, 1.4f * u, nosePaint)
+        canvas.drawRoundRect(0.2f * u, -20.2f * u, 5.2f * u, -16.2f * u, 1.4f * u, 1.4f * u, cowlBrassPaint)
         canvas.drawRoundRect(0.2f * u, -20.2f * u, 5.2f * u, -16.2f * u, 1.4f * u, 1.4f * u, outlinePaint)
         canvas.drawRoundRect(1.1f * u, -19.5f * u, 4.4f * u, -16.9f * u, 1f * u, 1f * u, lensCyanPaint)
 
-        val earFlutter = sin(elapsedSec * 22f) * 1.3f * u
+        val earFlutter = sin(elapsedSec * 18f) * 1.2f * u
         canvas.save()
         canvas.translate(-5.5f * u, -15.5f * u)
-        canvas.rotate(-72f)
+        canvas.rotate(-68f)
         canvas.drawOval(-2.6f * u, 0f, 2.6f * u, 10.5f * u + earFlutter, earBlackPaint)
         canvas.drawOval(-2.6f * u, 0f, 2.6f * u, 10.5f * u + earFlutter, outlinePaint)
         canvas.restore()
 
         if (isSaluting) {
-            val waveAngle = -28f + sin(elapsedSec * 14f) * 20f
+            val waveAngle = -28f + sin(elapsedSec * 12f) * 20f
             canvas.save()
             canvas.translate(-1f * u, -9.5f * u)
             canvas.rotate(waveAngle)
@@ -314,14 +359,14 @@ class BiplaneEvent : SpecialEventController {
         ledges: List<PlatformLedge>
     ): Float {
         val h = metrics.heightPx.toFloat().coerceAtLeast(600f)
-        val minY = h * 0.20f
-        val maxY = h * 0.56f
+        val minY = h * 0.18f
+        val maxY = h * 0.54f
 
         if (ledges.isEmpty()) {
             return minY + Random.nextFloat() * (maxY - minY)
         }
 
-        var bestY = h * 0.32f
+        var bestY = h * 0.30f
         var bestClearance = -1f
         for (i in 0..4) {
             val candidateY = minY + (maxY - minY) * (i / 4f) +
@@ -336,8 +381,9 @@ class BiplaneEvent : SpecialEventController {
     }
 
     companion object {
-        private const val CRUISE_SPEED_DP_PER_SEC = 108f
-        private const val MAX_PUFFS = 8
-        private const val PUFF_LIFETIME_SEC = 0.72f
+        private const val CRUISE_SPEED_DP_PER_SEC = 48f
+        private const val MAX_PUFFS = 28
+        private const val PUFF_SPAWN_INTERVAL_SEC = 0.065f
+        private const val PUFF_LIFETIME_SEC = 2.15f
     }
 }
