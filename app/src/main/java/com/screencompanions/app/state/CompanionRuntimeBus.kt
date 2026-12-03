@@ -1,5 +1,6 @@
 package com.screencompanions.app.state
 
+import android.content.Context
 import android.os.SystemClock
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.ScreenMetrics
@@ -12,6 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicLong
 
 object CompanionRuntimeBus {
+
+    @Volatile
+    var appContext: Context? = null
 
     private val commandCounter = AtomicLong(1L)
 

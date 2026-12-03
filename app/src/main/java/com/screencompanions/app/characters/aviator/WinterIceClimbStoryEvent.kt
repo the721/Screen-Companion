@@ -158,14 +158,46 @@ class WinterIceClimbStoryEvent(
     private val ropePath = Path()
     private val waterPath = Path()
     private val zPath = Path()
+    private val snowCapPath = Path()
+    private val snowShadowPath = Path()
+    private val iciclePath = Path()
+    private val sparklePath = Path()
 
+    private val snowCapShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            Color.parseColor("#FFFFFF"),
+            Color.parseColor("#EEF6FF"),
+            Color.parseColor("#B5D1EC")
+        ),
+        floatArrayOf(0f, 0.58f, 1f),
+        Shader.TileMode.CLAMP
+    )
     private val snowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#F8FBFF")
+        shader = snowCapShader
     }
     private val snowShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#D8E7F6")
+        color = Color.argb(68, 20, 46, 82)
+    }
+    private val snowCrestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(235, 255, 255, 255)
+    }
+    private val iciclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(205, 212, 240, 255)
+    }
+    private val icicleHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(215, 255, 255, 255)
+    }
+    private val frostGlintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(235, 255, 255, 255)
     }
     private val snowflakePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -1007,26 +1039,115 @@ class WinterIceClimbStoryEvent(
 
     private fun drawIconSnowCaps(canvas: Canvas, d: Float) {
         val ledges = CompanionRuntimeBus.detectedLedges.value
-        val thick = (5.8f * d * snowAccum).coerceAtLeast(1.5f)
+        val thick = (7.2f * d * snowAccum).coerceAtLeast(1.8f)
+        snowCrestPaint.strokeWidth = (1.55f * d).coerceAtLeast(1.1f)
+        icicleHighlightPaint.strokeWidth = (0.95f * d).coerceAtLeast(0.8f)
+
         for (i in ledges.indices) {
             val l = ledges[i]
             if (l.isFloor) continue
             val r = l.bounds
-            canvas.drawRoundRect(r.left - 2f * d, r.top - thick, r.right + 2f * d, r.top + 2.5f * d, 3.2f * d, 3.2f * d, snowPaint)
+            val iconW = (r.right - r.left).coerceAtLeast(24f * d)
+            val seed = ((r.left.toInt() * 31 + r.top.toInt()) and 255)
+            val leftX = r.left - 3.0f * d
+            val rightX = r.right + 3.0f * d
+            val topY = r.top
+            val peak1 = thick * (0.85f + (seed % 5) * 0.08f)
+            val peak2 = thick * (1.18f + (seed % 7) * 0.06f)
+            val peak3 = thick * (0.78f + ((seed shr 3) % 5) * 0.08f)
+            val eaveDrop = (3.4f + 2.4f * snowAccum) * d
+
+            // 1. Translucent glacial hanging icicles under eaves (grow with cold snow, thin as it melts)
+            if (snowAccum > 0.28f) {
+                val iceLen = (5.5f + 7.5f * ((snowAccum - 0.28f) / 0.72f)) * d
+                for (k in 0..2) {
+                    val ix = leftX + iconW * (0.20f + k * 0.30f + ((seed + k) % 3 - 1) * 0.04f)
+                    val curLen = iceLen * (0.68f + ((seed + k * 7) % 5) * 0.14f)
+                    val hw = (1.35f + 0.65f * snowAccum) * d
+                    iciclePath.reset()
+                    iciclePath.moveTo(ix - hw, topY + eaveDrop * 0.45f)
+                    iciclePath.lineTo(ix + hw, topY + eaveDrop * 0.45f)
+                    iciclePath.lineTo(ix, topY + eaveDrop * 0.45f + curLen)
+                    iciclePath.close()
+                    canvas.drawPath(iciclePath, iciclePaint)
+                    canvas.drawLine(ix - hw * 0.3f, topY + eaveDrop * 0.6f, ix, topY + eaveDrop * 0.4f + curLen * 0.8f, icicleHighlightPaint)
+                }
+            }
+
+            // 2. Soft cool-blue cast shadow underneath scalloped overhanging snow eaves on top of icon
+            snowShadowPath.reset()
+            snowShadowPath.moveTo(leftX + 1.5f * d, topY + eaveDrop * 0.3f)
+            snowShadowPath.cubicTo(leftX + iconW * 0.25f, topY + eaveDrop * 1.45f, leftX + iconW * 0.45f, topY + eaveDrop * 0.75f, leftX + iconW * 0.68f, topY + eaveDrop * 1.50f)
+            snowShadowPath.quadTo(rightX - iconW * 0.15f, topY + eaveDrop * 1.2f, rightX - 1.5f * d, topY + eaveDrop * 0.35f)
+            snowShadowPath.lineTo(rightX - 1.5f * d, topY - 1f * d)
+            snowShadowPath.lineTo(leftX + 1.5f * d, topY - 1f * d)
+            snowShadowPath.close()
+            canvas.drawPath(snowShadowPath, snowShadePaint)
+
+            // 3. Volumetric multi-lobe 3D sculpted snowdrift cap shaded top-to-bottom
+            snowCapPath.reset()
+            snowCapPath.moveTo(leftX, topY + 0.5f * d)
+            snowCapPath.cubicTo(leftX - 1.2f * d, topY - peak1 * 0.7f, leftX + iconW * 0.22f, topY - peak1 * 1.15f, leftX + iconW * 0.36f, topY - peak1 * 0.65f)
+            snowCapPath.cubicTo(leftX + iconW * 0.48f, topY - peak2 * 1.22f, leftX + iconW * 0.68f, topY - peak2 * 1.05f, leftX + iconW * 0.78f, topY - peak3 * 0.72f)
+            snowCapPath.cubicTo(rightX - iconW * 0.12f, topY - peak3 * 1.1f, rightX + 1.2f * d, topY - peak3 * 0.65f, rightX, topY + 0.8f * d)
+            // Scalloped powdery overhang bottom lip
+            snowCapPath.cubicTo(rightX - iconW * 0.18f, topY + eaveDrop * 1.15f, leftX + iconW * 0.62f, topY + eaveDrop * 0.55f, leftX + iconW * 0.46f, topY + eaveDrop * 1.18f)
+            snowCapPath.cubicTo(leftX + iconW * 0.28f, topY + eaveDrop * 0.62f, leftX + iconW * 0.10f, topY + eaveDrop * 1.08f, leftX, topY + 0.5f * d)
+            snowCapPath.close()
+
+            shaderMatrix.reset()
+            shaderMatrix.setScale(1f, (peak2 + eaveDrop + 2f * d).coerceAtLeast(6f))
+            shaderMatrix.postTranslate(0f, topY - peak2)
+            snowCapShader.setLocalMatrix(shaderMatrix)
+            canvas.drawPath(snowCapPath, snowPaint)
+
+            // 4. Sunlit top crest rim & twinkling frost sparkle on peak
+            snowShadowPath.reset()
+            snowShadowPath.moveTo(leftX + iconW * 0.10f, topY - peak1 * 0.72f)
+            snowShadowPath.quadTo(leftX + iconW * 0.52f, topY - peak2 * 1.04f, rightX - iconW * 0.12f, topY - peak3 * 0.72f)
+            canvas.drawPath(snowShadowPath, snowCrestPaint)
+
+            if (snowAccum > 0.3f) {
+                val spX = leftX + iconW * (0.28f + ((seed + i) % 5) * 0.11f)
+                val spY = topY - peak2 * 0.68f
+                val spPulse = 0.55f + 0.45f * sin(totalElapsedSec * 3.8f + i * 1.7f)
+                val spR = (2.1f + 1.4f * snowAccum) * d * spPulse
+                sparklePath.reset()
+                sparklePath.moveTo(spX, spY - spR)
+                sparklePath.lineTo(spX + spR * 0.28f, spY - spR * 0.28f)
+                sparklePath.lineTo(spX + spR, spY)
+                sparklePath.lineTo(spX + spR * 0.28f, spY + spR * 0.28f)
+                sparklePath.lineTo(spX, spY + spR)
+                sparklePath.lineTo(spX - spR * 0.28f, spY + spR * 0.28f)
+                sparklePath.lineTo(spX - spR, spY)
+                sparklePath.lineTo(spX - spR * 0.28f, spY - spR * 0.28f)
+                sparklePath.close()
+                canvas.drawPath(sparklePath, frostGlintPaint)
+            }
         }
     }
 
     private fun drawBottomSnowDrift(canvas: Canvas, w: Float, d: Float) {
-        val driftH = 14f * d * snowAccum
+        val driftH = 16.5f * d * snowAccum
         snowPath.reset()
         snowPath.moveTo(0f, floorY + 2f * d)
         snowPath.lineTo(0f, floorY - driftH * 0.9f)
-        snowPath.cubicTo(w * 0.25f, floorY - driftH * 1.25f, w * 0.48f, floorY - driftH * 0.65f, w * 0.72f, floorY - driftH * 1.15f)
-        snowPath.quadTo(w * 0.88f, floorY - driftH * 1.25f, w, floorY - driftH * 0.85f)
+        snowPath.cubicTo(w * 0.22f, floorY - driftH * 1.32f, w * 0.45f, floorY - driftH * 0.68f, w * 0.70f, floorY - driftH * 1.24f)
+        snowPath.quadTo(w * 0.88f, floorY - driftH * 1.30f, w, floorY - driftH * 0.88f)
         snowPath.lineTo(w, floorY + 2f * d)
         snowPath.close()
+
+        shaderMatrix.reset()
+        shaderMatrix.setScale(1f, (driftH * 1.35f + 4f * d).coerceAtLeast(8f))
+        shaderMatrix.postTranslate(0f, floorY - driftH * 1.32f)
+        snowCapShader.setLocalMatrix(shaderMatrix)
         canvas.drawPath(snowPath, snowPaint)
-        canvas.drawLine(0f, floorY - driftH * 0.4f, w, floorY - driftH * 0.35f, snowShadePaint)
+
+        snowShadowPath.reset()
+        snowShadowPath.moveTo(0f, floorY - driftH * 0.9f)
+        snowShadowPath.cubicTo(w * 0.22f, floorY - driftH * 1.32f, w * 0.45f, floorY - driftH * 0.68f, w * 0.70f, floorY - driftH * 1.24f)
+        snowShadowPath.quadTo(w * 0.88f, floorY - driftH * 1.30f, w, floorY - driftH * 0.88f)
+        canvas.drawPath(snowShadowPath, snowCrestPaint)
     }
 
     private fun drawSideIceWall(canvas: Canvas, isLeft: Boolean, w: Float, d: Float) {

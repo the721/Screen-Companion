@@ -664,13 +664,6 @@ class PlaneStoryPropsRenderer(
             canvas.drawRoundRect(-42.5f * u, 0.2f * u, -29.5f * u, 2.5f * u, 1.1f * u, 1.1f * u, inkOuterPaint)
         }
 
-        // Counter-flipped "N2028Q" registration
-        canvas.save()
-        canvas.translate(-27.0f * u, 2.8f * u)
-        if (planeDir < 0) canvas.scale(-1f, 1f)
-        canvas.drawText("N2028Q", 0f, 0f, cardinalTailNumberPaint)
-        canvas.restore()
-
         if (fuelCapOpen) {
             mat.configureLinear(mat.chromePaint, 13.3f * u, -12.0f * u, 13.3f * u, -8.5f * u)
             canvas.drawRect(11.5f * u, -12.0f * u, 15.2f * u, -8.5f * u, mat.chromePaint)

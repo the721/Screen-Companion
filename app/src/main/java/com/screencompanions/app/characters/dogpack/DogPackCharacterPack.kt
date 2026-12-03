@@ -29,6 +29,9 @@ class DogPackCharacterPack : CharacterPack {
 private enum class DogMission {
     ROAM,
     CHASE_MATE,
+    GREET_SNIFF,
+    PLAY_WRESTLE,
+    WATCH_DIG,
     JUMP_PLAY,
     FETCH_BED_EXIT,
     DRAG_BED_IN,
@@ -115,8 +118,10 @@ class DogPackVisualController : CharacterVisualController {
     ) {
         val w = metrics.widthPx.toFloat().coerceAtLeast(360f)
         val floorY = metrics.floorY.toFloat().coerceAtLeast(metrics.heightPx * 0.72f)
+        val d = metrics.density.coerceAtLeast(1f)
         lastFloorY = floorY
-        lastBaseUnit = (metrics.density * 32f * scale).coerceIn(24f, 64f)
+        // Scaled properly by display density (2x+ larger than prior pixel-clamped baseline)
+        lastBaseUnit = (52f * d * scale).coerceIn(32f * d, 145f * d)
 
         if (!initialized) {
             initializePack(w, floorY)
@@ -168,8 +173,8 @@ class DogPackVisualController : CharacterVisualController {
     }
 
     private fun initializePack(w: Float, floorY: Float) {
-        // Start with 3 random-ish breeds (always a lively dynamic mix, rest can join dynamically)
-        val initialCount = Random.nextInt(2, 5)
+        // Start with any combination from 1 to 4 dogs (dynamic roster adds/removes freely up to 6)
+        val initialCount = Random.nextInt(1, 5)
         var activated = 0
         val startOffset = Random.nextInt(agents.size)
         for (k in agents.indices) {
@@ -179,7 +184,7 @@ class DogPackVisualController : CharacterVisualController {
                 activated++
             }
         }
-        rosterTimer = 7f
+        rosterTimer = 6f
     }
 
     private fun summonAllSixDogs(metrics: ScreenMetrics) {
@@ -239,17 +244,20 @@ class DogPackVisualController : CharacterVisualController {
         for (a in agents) if (a.active) activeCount++
 
         val roll = Random.nextFloat()
-        if (activeCount < 2 || (activeCount < 6 && roll < 0.62f)) {
-            // Invite 1..2 off-screen dogs to join the pack on screen
-            val offIdx = pickRandomOffscreenIndex()
-            if (offIdx >= 0) {
-                spawnDogAtEdge(agents[offIdx], w, floorY, side = if (Random.nextBoolean()) -1f else 1f)
+        if (activeCount < 1 || (activeCount < 6 && roll < 0.64f)) {
+            // Invite 1..2 off-screen dogs to join whoever is already playing
+            val inviteCount = if (activeCount <= 4 && Random.nextFloat() < 0.35f) 2 else 1
+            for (c in 0 until inviteCount) {
+                val offIdx = pickRandomOffscreenIndex()
+                if (offIdx >= 0) {
+                    spawnDogAtEdge(agents[offIdx], w, floorY, side = if (Random.nextBoolean()) -1f else 1f)
+                }
             }
         } else if (activeCount > 1 && roll > 0.72f) {
-            // Let a roaming dog casually wander off-screen so combinations vary
+            // Let a roaming dog casually stroll off-screen so 1..6 combinations vary naturally
             for (i in agents.indices) {
                 val d = agents[(i + Random.nextInt(6)) % 6]
-                if (d.active && d.mission == DogMission.ROAM && d.onGround) {
+                if (d.active && (d.mission == DogMission.ROAM || d.mission == DogMission.PLAY_WRESTLE) && d.onGround) {
                     d.mission = DogMission.LEAVE_SCREEN
                     val exitLeft = d.render.x < w * 0.5f
                     d.targetX = if (exitLeft) -lastBaseUnit * 3.2f else w + lastBaseUnit * 3.2f
@@ -359,6 +367,9 @@ class DogPackVisualController : CharacterVisualController {
         when (dog.mission) {
             DogMission.ROAM -> updateRoam(dog, dt, w, floorY)
             DogMission.CHASE_MATE -> updateChaseMate(dog, dt, w)
+            DogMission.GREET_SNIFF -> updateGreetSniff(dog, dt, w)
+            DogMission.PLAY_WRESTLE -> updatePlayWrestle(dog, dt, w)
+            DogMission.WATCH_DIG -> updateWatchDig(dog, dt, w)
             DogMission.JUMP_PLAY -> updateJumpPlay(dog, dt, w)
             DogMission.FETCH_BED_EXIT -> updateFetchBedExit(dog, dt, w)
             DogMission.DRAG_BED_IN -> updateDragBedIn(dog, dt, floorY)
@@ -425,6 +436,90 @@ class DogPackVisualController : CharacterVisualController {
             dog.render.action = DogAction.PLAY_BOW
             dog.render.headPitchDeg = -14f
             dog.render.jawOpen = 0.62f
+        }
+    }
+
+    private fun updateGreetSniff(dog: DogAgent, dt: Float, w: Float) {
+        val mate = agents.getOrNull(dog.chaseMateIndex)
+        if (mate == null || !mate.active || mate.mission == DogMission.LEAVE_SCREEN || dog.missionTimer <= 0f) {
+            if (mate != null && mate.active && Random.nextFloat() < 0.7f) {
+                dog.mission = DogMission.PLAY_WRESTLE
+                dog.missionTimer = 3.8f
+                return
+            }
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        val standSide = if (dog.render.x < mate.render.x) -1f else 1f
+        val desiredX = mate.render.x + standSide * lastBaseUnit * 1.15f * max(dog.breed.heightScale, mate.breed.heightScale)
+        val dist = desiredX - dog.render.x
+        if (abs(dist) > lastBaseUnit * 0.25f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * lastBaseUnit * 2.2f * dt
+            dog.render.action = DogAction.WALK
+            dog.render.stridePhase += dt * 7.8f
+        } else {
+            dog.render.facing = if (mate.render.x >= dog.render.x) 1f else -1f
+            dog.render.action = DogAction.IDLE
+            dog.render.headPitchDeg = sin(dog.render.breathPhase * 2.2f) * 8f
+            // Invite mate to play bow back if mate is roaming/idle!
+            if (mate.mission == DogMission.ROAM && mate.render.action == DogAction.IDLE) {
+                mate.chaseMateIndex = dog.index
+                mate.mission = DogMission.PLAY_WRESTLE
+                mate.missionTimer = 3.8f
+            }
+        }
+    }
+
+    private fun updatePlayWrestle(dog: DogAgent, dt: Float, w: Float) {
+        val mate = agents.getOrNull(dog.chaseMateIndex)
+        if (mate == null || !mate.active || mate.mission == DogMission.LEAVE_SCREEN || dog.missionTimer <= 0f) {
+            assignRoamMission(dog, w, runFast = true)
+            return
+        }
+        val standSide = if (dog.render.x < mate.render.x) -1f else 1f
+        val desiredX = mate.render.x + standSide * lastBaseUnit * 1.25f
+        val dist = desiredX - dog.render.x
+        if (abs(dist) > lastBaseUnit * 0.45f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * lastBaseUnit * 3.1f * dt
+            dog.render.action = DogAction.RUN
+            dog.render.stridePhase += dt * 12f
+        } else {
+            dog.render.facing = if (mate.render.x >= dog.render.x) 1f else -1f
+            dog.render.action = if (dog.onGround) DogAction.PLAY_BOW else DogAction.JUMP
+            dog.render.jawOpen = 0.55f
+            if (dog.onGround && Random.nextFloat() < 0.045f) {
+                dog.onGround = false
+                dog.vy = -lastBaseUnit * 6.2f
+            }
+        }
+    }
+
+    private fun updateWatchDig(dog: DogAgent, dt: Float, w: Float) {
+        val digger = agents.getOrNull(dog.chaseMateIndex)
+        if (digger == null || !digger.active ||
+            (digger.mission != DogMission.DIG_HOLE && digger.mission != DogMission.CHEW_BONE) ||
+            dog.missionTimer <= 0f
+        ) {
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        val side = if (dog.render.x < digger.render.x) -1f else 1f
+        val targetStand = digger.render.x + side * lastBaseUnit * 1.45f
+        val dist = targetStand - dog.render.x
+        if (abs(dist) > lastBaseUnit * 0.30f) {
+            val dir = if (dist > 0f) 1f else -1f
+            dog.render.facing = dir
+            dog.render.x += dir * lastBaseUnit * 2.5f * dt
+            dog.render.action = DogAction.WALK
+            dog.render.stridePhase += dt * 8f
+        } else {
+            dog.render.facing = if (digger.render.x >= dog.render.x) 1f else -1f
+            dog.render.action = DogAction.PLAY_BOW
+            dog.render.headPitchDeg = 10f
         }
     }
 
@@ -497,8 +592,10 @@ class DogPackVisualController : CharacterVisualController {
             assignRoamMission(dog, w, runFast = false)
             return
         }
-        val dist = bed.x - dog.render.x
-        if (dog.render.action != DogAction.SLEEP && abs(dist) > lastBaseUnit * 0.45f) {
+        val sleepOffset = (dog.index % 3 - 1) * lastBaseUnit * 0.42f
+        val targetSleepX = bed.x + sleepOffset
+        val dist = targetSleepX - dog.render.x
+        if (dog.render.action != DogAction.SLEEP && abs(dist) > lastBaseUnit * 0.35f) {
             val dir = if (dist > 0f) 1f else -1f
             dog.render.facing = dir
             dog.render.x += dir * lastBaseUnit * 2.2f * dt
@@ -646,10 +743,19 @@ class DogPackVisualController : CharacterVisualController {
             return
         }
 
-        // Sleep on bed if deployed & unoccupied
-        if (bed.active && bed.inPosition && r < 0.28f && countSleepers() < 2) {
+        // Sleep on bed if deployed (up to 3 dogs snuggling around bed!)
+        if (bed.active && bed.inPosition && r < 0.28f && countSleepers() < 3) {
             dog.mission = DogMission.SLEEP_ON_BED
             dog.missionTimer = 9f + Random.nextFloat() * 7f
+            return
+        }
+
+        // Watch a packmate who is currently digging/chewing a bone!
+        val diggerIdx = pickDiggerIndex(dog.index)
+        if (diggerIdx >= 0 && r < 0.42f) {
+            dog.chaseMateIndex = diggerIdx
+            dog.mission = DogMission.WATCH_DIG
+            dog.missionTimer = 4.2f
             return
         }
 
@@ -659,12 +765,17 @@ class DogPackVisualController : CharacterVisualController {
             return
         }
 
-        // Jump & play or chase an active pack mate
+        // Direct social interaction with an active packmate (greet-sniff, play-wrestle, or chase!)
         val mateIdx = pickPlaymateIndex(dog.index)
-        if (mateIdx >= 0 && r < 0.74f) {
+        if (mateIdx >= 0 && r < 0.80f) {
             dog.chaseMateIndex = mateIdx
-            dog.mission = DogMission.CHASE_MATE
-            dog.missionTimer = 4.5f + Random.nextFloat() * 3.5f
+            val sub = Random.nextFloat()
+            dog.mission = when {
+                sub < 0.34f -> DogMission.GREET_SNIFF
+                sub < 0.68f -> DogMission.PLAY_WRESTLE
+                else -> DogMission.CHASE_MATE
+            }
+            dog.missionTimer = if (dog.mission == DogMission.GREET_SNIFF) 2.8f else 4.5f + Random.nextFloat() * 3.0f
             return
         }
 
@@ -734,6 +845,17 @@ class DogPackVisualController : CharacterVisualController {
         var c = 0
         for (a in agents) if (a.active && a.mission == DogMission.SLEEP_ON_BED) c++
         return c
+    }
+
+    private fun pickDiggerIndex(selfIdx: Int): Int {
+        for (i in agents.indices) {
+            if (i != selfIdx && agents[i].active &&
+                (agents[i].mission == DogMission.DIG_HOLE || agents[i].mission == DogMission.CHEW_BONE)
+            ) {
+                return i
+            }
+        }
+        return -1
     }
 
     private fun pickPlaymateIndex(selfIdx: Int): Int {

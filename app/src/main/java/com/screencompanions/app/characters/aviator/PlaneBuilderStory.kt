@@ -138,9 +138,11 @@ class PlaneBuilderStory(
     private var flightCurrentLeg: Int = -1
     private var flightSaluting: Boolean = false
     private var flightGearExtended: Float = 1f
+    private var flightYaw3DDeg: Float = 0f
 
     private val puffX = FloatArray(MAX_STORY_PUFFS)
     private val puffY = FloatArray(MAX_STORY_PUFFS)
+    private val puffScale = FloatArray(MAX_STORY_PUFFS) { 1f }
     private val puffAge = FloatArray(MAX_STORY_PUFFS) { -1f }
     private val puffPhase = FloatArray(MAX_STORY_PUFFS)
     private var nextPuffIndex: Int = 0
@@ -450,7 +452,7 @@ class PlaneBuilderStory(
                         cy = puffY[idx],
                         ageRatio = age / STORY_PUFF_LIFETIME_SEC,
                         flightDir = flightDir,
-                        u = u
+                        u = u * puffScale[idx]
                     )
                 }
             }
@@ -473,7 +475,8 @@ class PlaneBuilderStory(
                 turbulenceIntensity = flightTurbulence.intensity,
                 pilotHeadRollDeg = flightTurbulence.headRollDeg,
                 gustClockSec = flightTurbulence.gustClock,
-                gearExtended = flightGearExtended
+                gearExtended = flightGearExtended,
+                yaw3DDeg = flightYaw3DDeg
             )
         }
 
@@ -1171,6 +1174,7 @@ class PlaneBuilderStory(
 
         val prevX = flightX
         val prevY = flightY
+        val prevZ = flightZScale
         val prevPitch = flightPitchDeg
 
         when {
@@ -1262,22 +1266,36 @@ class PlaneBuilderStory(
 
                 flightSaluting = (legIdx == 1 || legIdx == 4 || legIdx == 5) && legP in 0.30f..0.70f
                 reEntrySide = if (flightDir > 0) 1 else -1
-                flightZScale = 0.96f + 0.08f * sin(legP * Math.PI.toFloat())
+                val pi = Math.PI.toFloat()
+                // True 3D airspace depth transitions across every maneuver leg
+                flightZScale = when (legIdx) {
+                    0 -> (0.38f + 0.96f * sin(legP * pi)).coerceIn(0.32f, 1.38f)
+                    1 -> (0.86f + 0.48f * sin(legP * pi * 2f)).coerceIn(0.34f, 1.38f)
+                    2 -> (0.36f + 0.98f * sin((legP * 0.85f + 0.1f) * pi)).coerceIn(0.32f, 1.36f)
+                    3 -> (1.32f * (1f - legP * 0.7f) + 0.12f * sin(legP * pi)).coerceIn(0.32f, 1.38f)
+                    4 -> (0.42f + 0.88f * sin(legP * pi)).coerceIn(0.35f, 1.34f)
+                    else -> (1.28f * (1f - legP * 0.72f)).coerceIn(0.30f, 1.34f)
+                }
 
                 if (legSwitched) {
                     flightPitchDeg = 0f
+                    flightYaw3DDeg = 0f
                     flightBankSpring.snap(0f)
                     flightRenderX = flightX + flightTurbulence.offsetX
                     flightRenderY = (flightY + flightTurbulence.offsetY).coerceIn(h * 0.10f, groundPlaneY)
                     snapFlightScarf(u)
                 } else {
-                    val vx = (flightX - prevX) / dt.coerceAtLeast(0.008f)
-                    val vy = (flightY - prevY) / dt.coerceAtLeast(0.008f)
+                    val safeDt = dt.coerceAtLeast(0.008f)
+                    val vx = (flightX - prevX) / safeDt
+                    val vy = (flightY - prevY) / safeDt
+                    val vz = (flightZScale - prevZ) / safeDt
                     val rawPitch = Math.toDegrees(atan2(vy.toDouble(), abs(vx).toDouble())).toFloat()
-                        .coerceIn(-18f, 18f)
+                        .coerceIn(-22f, 22f)
                     flightPitchDeg += (rawPitch - flightPitchDeg) * (dt * 7.5f).coerceAtMost(1f)
-                    val pitchRate = (flightPitchDeg - prevPitch) / dt.coerceAtLeast(0.01f)
-                    val targetBank = (pitchRate * 1.1f + sin(totalStorySec * 1.5f) * 11f).coerceIn(-22f, 22f)
+                    val targetYaw = (vz * 42f).coerceIn(-34f, 34f)
+                    flightYaw3DDeg += (targetYaw - flightYaw3DDeg) * (dt * 6.5f).coerceAtMost(1f)
+                    val pitchRate = (flightPitchDeg - prevPitch) / safeDt
+                    val targetBank = (pitchRate * 1.0f + vz * 38f + sin(totalStorySec * 1.5f) * 8f).coerceIn(-34f, 34f)
                     flightBankSpring.step(targetBank, dt, omega = 6f, damping = 0.85f)
                 }
             }
@@ -1330,8 +1348,9 @@ class PlaneBuilderStory(
         puffSpawnTimer += dt
         if (puffSpawnTimer >= intervalSec) {
             puffSpawnTimer = 0f
-            puffX[nextPuffIndex] = flightRenderX - flightDir * (38f * u)
-            puffY[nextPuffIndex] = flightRenderY + (4.5f * u) + sin(flightTurbulence.gustClock * 26f) * (3.2f * u * flightTurbulence.intensity)
+            puffX[nextPuffIndex] = flightRenderX - flightDir * (38f * u * flightZScale)
+            puffY[nextPuffIndex] = flightRenderY + (4.5f * u * flightZScale) + sin(flightTurbulence.gustClock * 26f) * (3.2f * u * flightTurbulence.intensity)
+            puffScale[nextPuffIndex] = flightZScale
             puffAge[nextPuffIndex] = 0f
             puffPhase[nextPuffIndex] = Random.nextFloat() * 6.28f
             nextPuffIndex = (nextPuffIndex + 1) % MAX_STORY_PUFFS

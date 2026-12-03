@@ -61,6 +61,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     }
 
     init {
+        CompanionRuntimeBus.appContext = context.applicationContext
         setWillNotDraw(false)
         isClickable = false
         isFocusable = false

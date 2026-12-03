@@ -54,14 +54,27 @@ class CrackRepairScaffoldEvent(
     private var activeScale: Float = 1f
     private var floorY: Float = 2100f
 
-    // Branching glass crack polyline (pre-allocated main trunk + spurs)
+    // Branching glass crack polyline (pre-allocated main trunk + sub-kinks + forked branches + spider rings)
     private val crackX0 = FloatArray(MAIN_SEGS)
     private val crackY0 = FloatArray(MAIN_SEGS)
     private val crackX1 = FloatArray(MAIN_SEGS)
     private val crackY1 = FloatArray(MAIN_SEGS)
     private val spurX1 = FloatArray(MAIN_SEGS)
     private val spurY1 = FloatArray(MAIN_SEGS)
+    private val subX = FloatArray(MAIN_SEGS * (SUB_STEPS + 1))
+    private val subY = FloatArray(MAIN_SEGS * (SUB_STEPS + 1))
+    private val branchOwner = IntArray(BRANCH_COUNT)
+    private val branchAx = FloatArray(BRANCH_COUNT)
+    private val branchAy = FloatArray(BRANCH_COUNT)
+    private val branchMx = FloatArray(BRANCH_COUNT)
+    private val branchMy = FloatArray(BRANCH_COUNT)
+    private val branchEx = FloatArray(BRANCH_COUNT)
+    private val branchEy = FloatArray(BRANCH_COUNT)
+    private val chipX = FloatArray(CHIP_COUNT * 3)
+    private val chipY = FloatArray(CHIP_COUNT * 3)
     private val segHealed = FloatArray(MAIN_SEGS) // 0 = broken, 1 = repaired
+    private var impactX: Float = 420f
+    private var impactY: Float = 760f
     private var activeRepairSeg: Int = 0
     private var crackGrowProgress: Float = 0f
 
@@ -105,17 +118,40 @@ class CrackRepairScaffoldEvent(
 
     // Pre-allocated paints & paths (zero draw alloc)
     private val bubblePath = Path()
-    private val crackCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val crackPath = Path()
+    private val chipPath = Path()
+    private val crackHazePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.argb(225, 228, 242, 255)
+        color = Color.argb(46, 212, 238, 255)
+    }
+    private val crackShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.BEVEL
+        color = Color.argb(150, 12, 20, 32)
+    }
+    private val crackCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.BEVEL
+        color = Color.argb(235, 240, 250, 255)
     }
     private val crackDarkEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = Color.argb(195, 22, 34, 48)
+        strokeJoin = Paint.Join.BEVEL
+        color = Color.argb(225, 16, 26, 38)
+    }
+    private val crackChipFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(72, 224, 244, 255)
+    }
+    private val crackWebPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(185, 228, 244, 255)
     }
     private val cablePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -200,7 +236,7 @@ class CrackRepairScaffoldEvent(
         floorY = metrics.floorY
         reEntrySide = if (exitSide >= 0) 1 else -1
 
-        // Generate realistic diagonal jagged glass crack across middle third of screen
+        // Generate realistic tempered-glass fracture network + bullseye impact + forked hairlines
         var curX = w * 0.14f
         var curY = h * 0.34f
         val stepW = (w * 0.72f) / MAIN_SEGS.toFloat()
@@ -214,8 +250,55 @@ class CrackRepairScaffoldEvent(
             spurX1[i] = nx - stepW * 0.35f + (if (i % 2 == 0) 14f else -16f) * d
             spurY1[i] = ny + (if (i % 2 == 0) -28f else 32f) * d
             segHealed[i] = 0f
+
+            // Build micro-jagged cleavage kinks along each main segment
+            val baseIdx = i * (SUB_STEPS + 1)
+            for (s in 0..SUB_STEPS) {
+                val f = s.toFloat() / SUB_STEPS.toFloat()
+                val jitter = if (s == 0 || s == SUB_STEPS) 0f else sin(i * 5.7f + s * 2.9f) * 7.5f * d
+                subX[baseIdx + s] = curX + (nx - curX) * f + cos(s * 2.1f + i) * (if (s == 0 || s == SUB_STEPS) 0f else 3.2f * d)
+                subY[baseIdx + s] = curY + (ny - curY) * f + jitter
+            }
+
             curX = nx
             curY = ny
+        }
+
+        // Anchor shattered bullseye near segment 2 junction
+        impactX = crackX0[2] + (crackX1[2] - crackX0[2]) * 0.45f
+        impactY = crackY0[2] + (crackY1[2] - crackY0[2]) * 0.45f
+
+        // Generate forked secondary spider branches across all segments & around bullseye
+        for (b in 0 until BRANCH_COUNT) {
+            val owner = if (b < 8) 2 else (b % MAIN_SEGS)
+            branchOwner[b] = owner
+            val ax = if (b < 8) impactX else (crackX0[owner] + crackX1[owner]) * 0.5f + sin(b * 3.1f) * 12f * d
+            val ay = if (b < 8) impactY else (crackY0[owner] + crackY1[owner]) * 0.5f + cos(b * 2.7f) * 6f * d
+            val angle = if (b < 8) {
+                (b * 0.785f) + 0.35f
+            } else {
+                (if (b % 2 == 0) -1.25f else 1.25f) + sin(b * 4.2f) * 0.55f
+            }
+            val len = if (b < 8) (42f + (b % 3) * 26f) * d else (26f + (b % 4) * 14f) * d
+            branchAx[b] = ax
+            branchAy[b] = ay
+            branchMx[b] = ax + cos(angle - 0.14f) * (len * 0.48f)
+            branchMy[b] = ay + sin(angle - 0.14f) * (len * 0.48f)
+            branchEx[b] = ax + cos(angle + 0.12f) * len
+            branchEy[b] = ay + sin(angle + 0.12f) * len
+        }
+
+        // Pre-compute translucent reflective glass-chip triangles around bullseye & trunk
+        for (c in 0 until CHIP_COUNT) {
+            val ang = c * (Math.PI.toFloat() * 2f / CHIP_COUNT.toFloat()) + 0.25f
+            val r0 = (4f + (c % 2) * 7f) * d
+            val r1 = r0 + (9f + (c % 3) * 5f) * d
+            chipX[c * 3] = impactX + cos(ang) * r0
+            chipY[c * 3] = impactY + sin(ang) * r0
+            chipX[c * 3 + 1] = impactX + cos(ang + 0.28f) * r1
+            chipY[c * 3 + 1] = impactY + sin(ang + 0.28f) * r1
+            chipX[c * 3 + 2] = impactX + cos(ang - 0.18f) * (r1 * 0.85f)
+            chipY[c * 3 + 2] = impactY + sin(ang - 0.18f) * (r1 * 0.85f)
         }
 
         phase = Phase.CRACK_PROPAGATE
@@ -537,28 +620,17 @@ class CrackRepairScaffoldEvent(
         mat.syncStrokeWidths(u)
 
         localInkOuter.strokeWidth = (1.52f * u).coerceAtLeast(1.35f)
-        crackDarkEdgePaint.strokeWidth = (3.4f * d).coerceAtLeast(2.4f)
-        crackCorePaint.strokeWidth = (1.5f * d).coerceAtLeast(1.1f)
+        crackHazePaint.strokeWidth = (6.2f * d).coerceAtLeast(4.2f)
+        crackShadowPaint.strokeWidth = (2.6f * d).coerceAtLeast(1.8f)
+        crackDarkEdgePaint.strokeWidth = (1.9f * d).coerceAtLeast(1.3f)
+        crackCorePaint.strokeWidth = (1.05f * d).coerceAtLeast(0.8f)
+        crackWebPaint.strokeWidth = (0.85f * d).coerceAtLeast(0.65f)
         cablePaint.strokeWidth = (1.4f * d).coerceAtLeast(1.1f)
         railYellowPaint.strokeWidth = (2.1f * u).coerceAtLeast(1.6f)
         repairSparkPaint.strokeWidth = (1.7f * u).coerceAtLeast(1.3f)
 
-        // 1. Branching Glass Crack Segments (each segment disappears smoothly as repaired!)
-        val maxSegs = (crackGrowProgress * MAIN_SEGS).toInt().coerceIn(0, MAIN_SEGS)
-        for (i in 0 until MAIN_SEGS) {
-            if (i >= maxSegs && phase == Phase.CRACK_PROPAGATE) break
-            val remain = (1f - segHealed[i]).coerceIn(0f, 1f)
-            if (remain <= 0.02f) continue
-
-            val startX = crackX0[i] + (crackX1[i] - crackX0[i]) * (1f - remain)
-            val startY = crackY0[i] + (crackY1[i] - crackY0[i]) * (1f - remain)
-            canvas.drawLine(startX, startY, crackX1[i], crackY1[i], crackDarkEdgePaint)
-            canvas.drawLine(startX, startY, crackX1[i], crackY1[i], crackCorePaint)
-            if (remain > 0.45f) {
-                canvas.drawLine(crackX1[i], crackY1[i], spurX1[i], spurY1[i], crackDarkEdgePaint)
-                canvas.drawLine(crackX1[i], crackY1[i], spurX1[i], spurY1[i], crackCorePaint)
-            }
-        }
+        // 1. Photorealistic Multi-Layer Tempered Glass Fractures + Optical Specular Shimmer
+        drawShatteredGlassCracks(canvas, d)
 
         // 2. Hanging Window-Cleaner Scaffold + 3D Depth Offset Shadow + Ace
         if (phase != Phase.CRACK_PROPAGATE) {
@@ -677,6 +749,104 @@ class CrackRepairScaffoldEvent(
         canvas.drawText("@#$%&!", bx, by + 1.8f * u, curseTextPaint)
     }
 
+    private fun drawShatteredGlassCracks(canvas: Canvas, d: Float) {
+        val growFrac = if (phase == Phase.CRACK_PROPAGATE) crackGrowProgress else 1f
+        val maxSegs = (growFrac * MAIN_SEGS).toInt().coerceIn(0, MAIN_SEGS)
+        val tiltShiftX = (-CompanionRuntimeBus.phoneTiltX * 1.6f - 0.6f) * d
+        val tiltShiftY = (CompanionRuntimeBus.phoneTiltY * 1.4f - 0.7f) * d
+        val shimmerAlpha = (195 + (abs(CompanionRuntimeBus.phoneTiltX) * 58f).toInt()).coerceIn(185, 255)
+        crackCorePaint.alpha = shimmerAlpha
+        crackWebPaint.alpha = (shimmerAlpha * 0.72f).toInt()
+
+        // Bullseye spiderweb rings & crystalline triangular glass chips around impact center
+        val impactRemain = (1f - segHealed[2]).coerceIn(0f, 1f)
+        if (impactRemain > 0.04f && (phase != Phase.CRACK_PROPAGATE || crackGrowProgress > 0.32f)) {
+            val webGrow = if (phase == Phase.CRACK_PROPAGATE) ((crackGrowProgress - 0.32f) / 0.35f).coerceIn(0f, 1f) else impactRemain
+            crackChipFillPaint.alpha = (impactRemain * 78f * webGrow).toInt().coerceIn(0, 255)
+            for (c in 0 until CHIP_COUNT) {
+                chipPath.reset()
+                chipPath.moveTo(chipX[c * 3], chipY[c * 3])
+                chipPath.lineTo(chipX[c * 3 + 1], chipY[c * 3 + 1])
+                chipPath.lineTo(chipX[c * 3 + 2], chipY[c * 3 + 2])
+                chipPath.close()
+                canvas.drawPath(chipPath, crackChipFillPaint)
+                canvas.drawPath(chipPath, crackWebPaint)
+            }
+            for (ring in 1..3) {
+                val radius = ring * 13.5f * d * webGrow
+                crackPath.reset()
+                for (pt in 0..8) {
+                    val ang = pt * (Math.PI.toFloat() * 2f / 8f)
+                    val wobble = 1f + sin(pt * 2.5f + ring) * 0.16f
+                    val px = impactX + cos(ang) * radius * wobble
+                    val py = impactY + sin(ang) * radius * wobble
+                    if (pt == 0) crackPath.moveTo(px, py) else crackPath.lineTo(px, py)
+                }
+                crackPath.close()
+                canvas.drawPath(crackPath, crackDarkEdgePaint)
+                canvas.drawPath(crackPath, crackWebPaint)
+            }
+            // Bright white crushed impact core dot
+            crackChipFillPaint.alpha = (impactRemain * 210f * webGrow).toInt().coerceIn(0, 255)
+            canvas.drawCircle(impactX, impactY, 4.2f * d, crackChipFillPaint)
+        }
+
+        // Secondary spider branches connected to each segment
+        for (b in 0 until BRANCH_COUNT) {
+            val owner = branchOwner[b]
+            if (owner >= maxSegs && phase == Phase.CRACK_PROPAGATE) continue
+            val remain = (1f - segHealed[owner]).coerceIn(0f, 1f)
+            if (remain <= 0.10f) continue
+            crackPath.reset()
+            crackPath.moveTo(branchAx[b], branchAy[b])
+            crackPath.lineTo(branchMx[b], branchMy[b])
+            crackPath.lineTo(branchEx[b], branchEy[b])
+            canvas.save()
+            canvas.translate(1.0f * d, 1.1f * d)
+            canvas.drawPath(crackPath, crackShadowPaint)
+            canvas.restore()
+            canvas.drawPath(crackPath, crackDarkEdgePaint)
+            canvas.save()
+            canvas.translate(tiltShiftX * 0.65f, tiltShiftY * 0.65f)
+            canvas.drawPath(crackPath, crackWebPaint)
+            canvas.restore()
+        }
+
+        // Primary multi-kink tempered glass fault trunk (4-layer optical glass cleavage pass)
+        for (i in 0 until MAIN_SEGS) {
+            if (i >= maxSegs && phase == Phase.CRACK_PROPAGATE) break
+            val remain = (1f - segHealed[i]).coerceIn(0f, 1f)
+            if (remain <= 0.02f) continue
+
+            val baseIdx = i * (SUB_STEPS + 1)
+            val startStep = ((1f - remain) * SUB_STEPS).toInt().coerceIn(0, SUB_STEPS - 1)
+            val fracIntoFirst = ((1f - remain) * SUB_STEPS) - startStep
+
+            crackPath.reset()
+            val firstX = subX[baseIdx + startStep] + (subX[baseIdx + startStep + 1] - subX[baseIdx + startStep]) * fracIntoFirst
+            val firstY = subY[baseIdx + startStep] + (subY[baseIdx + startStep + 1] - subY[baseIdx + startStep]) * fracIntoFirst
+            crackPath.moveTo(firstX, firstY)
+            for (s in (startStep + 1)..SUB_STEPS) {
+                crackPath.lineTo(subX[baseIdx + s], subY[baseIdx + s])
+            }
+
+            // Pass 1: Milky internal stress halo
+            canvas.drawPath(crackPath, crackHazePaint)
+            // Pass 2: Recessed shadow thickness offset
+            canvas.save()
+            canvas.translate(1.2f * d, 1.3f * d)
+            canvas.drawPath(crackPath, crackShadowPaint)
+            canvas.restore()
+            // Pass 3: Dark razor cleavage core
+            canvas.drawPath(crackPath, crackDarkEdgePaint)
+            // Pass 4: Crisp tilt-reactive internal glass glint highlight
+            canvas.save()
+            canvas.translate(tiltShiftX, tiltShiftY)
+            canvas.drawPath(crackPath, crackCorePaint)
+            canvas.restore()
+        }
+    }
+
     private fun advancePhase(next: Phase) {
         phase = next
         phaseElapsedSec = 0f
@@ -684,5 +854,8 @@ class CrackRepairScaffoldEvent(
 
     companion object {
         private const val MAIN_SEGS = 6
+        private const val SUB_STEPS = 5
+        private const val BRANCH_COUNT = 18
+        private const val CHIP_COUNT = 8
     }
 }
