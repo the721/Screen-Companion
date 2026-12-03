@@ -389,7 +389,15 @@ class ConvertibleEvent(
         canvas.drawRoundRect(-4.8f * u, -13.4f * u, -0.5f * u, -11.8f * u, 1f * u, 1f * u, mat.chromePaint)
         canvas.drawRoundRect(-4.8f * u, -13.4f * u, -0.5f * u, -11.8f * u, 1f * u, 1f * u, mat.inkInnerPaint)
 
+        // Wheel-well shadow wells & curved fenders so wheels tuck realistically under roadster arches
+        canvas.drawArc(-27.2f * u, -16.2f * u, -9.2f * u, 0.2f * u, 180f, 180f, true, mat.velvetBlackPaint)
+        canvas.drawArc(9.2f * u, -16.2f * u, 27.2f * u, 0.2f * u, 180f, 180f, true, mat.velvetBlackPaint)
+
         canvas.drawPath(bodyPath, mat.inkOuterPaint)
+
+        // Glossy raised chrome wheel-arch trims
+        canvas.drawArc(-27.6f * u, -16.8f * u, -8.8f * u, 0.4f * u, 185f, 170f, false, mat.chromeStrokePaint)
+        canvas.drawArc(8.8f * u, -16.8f * u, 27.6f * u, 0.4f * u, 185f, 170f, false, mat.chromeStrokePaint)
 
         // Chrome-bezel front headlight & rear ruby taillight
         mat.configureLinear(mat.chromePaint, 30f * u, -16.8f * u, 30f * u, -11.6f * u)

@@ -350,11 +350,11 @@ private fun LivePreview3DCard(characterScale: Float) {
                     val groundY = size.height * 0.84f
 
                     val t = animTimeSec
-                    val bodyYaw = sin(t * 0.95f) * 62f
-                    val headYaw = sin(t * 1.25f) * 72f
+                    val bodyYaw = sin(t * 0.78f) * 124f
+                    val headYaw = sin(t * 0.78f) * 112f
                     val blinkPhase = t % 3.8f
                     val blink = if (blinkPhase < 0.14f) sin((blinkPhase / 0.14f) * Math.PI.toFloat()) else 0f
-                    val waveWindow = (t % 7.5f) in 1.2f..3.6f
+                    val waveWindow = (t % 7.5f) in 1.2f..3.6f && kotlin.math.abs(bodyYaw) < 70f
 
                     pose.bodyYawDeg = bodyYaw
                     pose.headYawDeg = headYaw
@@ -536,6 +536,14 @@ private fun FlightDeckTriggersCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("★ Build & Fly Plane Story (6-Act Epic)")
+            }
+
+            Button(
+                onClick = { onTrigger(StageCommand.TriggerIconVillageStory(), "Icon Treehouse Village") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("★ Build Icon Treehouse & Rope Bridges (5–10m)")
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

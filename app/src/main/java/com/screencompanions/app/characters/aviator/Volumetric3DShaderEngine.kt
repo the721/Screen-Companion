@@ -191,19 +191,19 @@ class VolumetricMaterials {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#231C19")
+        color = Color.parseColor("#1F1815")
     }
     val inkInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#231C19")
+        color = Color.parseColor("#1F1815")
     }
     val inkFinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#2C2420")
+        color = Color.parseColor("#2A211D")
     }
     val stitchDashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -216,33 +216,33 @@ class VolumetricMaterials {
         0f, 0f, 1f,
         intArrayOf(
             Color.parseColor("#FFFFFF"),
-            Color.parseColor("#FCF8F2"),
-            Color.parseColor("#ECE4D8"),
-            Color.parseColor("#D4CBBF"),
-            Color.parseColor("#E3DBD0")
+            Color.parseColor("#FDFBF8"),
+            Color.parseColor("#ECEAE5"),
+            Color.parseColor("#D4D2CE"),
+            Color.parseColor("#E2E0DC")
         ),
-        floatArrayOf(0f, 0.34f, 0.72f, 0.92f, 1f),
+        floatArrayOf(0f, 0.42f, 0.76f, 0.94f, 1f),
         Shader.TileMode.CLAMP
     )
     private val furShadedSphereShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#F4EFE8"),
-            Color.parseColor("#E2DAD0"),
-            Color.parseColor("#C7BEB1"),
-            Color.parseColor("#B8AEA0")
+            Color.parseColor("#F2F0EC"),
+            Color.parseColor("#DFDDD8"),
+            Color.parseColor("#C6C3BD"),
+            Color.parseColor("#B8B4AE")
         ),
-        floatArrayOf(0f, 0.42f, 0.85f, 1f),
+        floatArrayOf(0f, 0.48f, 0.88f, 1f),
         Shader.TileMode.CLAMP
     )
     private val leatherSphereShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#C98957"),
-            Color.parseColor("#945832"),
-            Color.parseColor("#6B3B1E"),
-            Color.parseColor("#4C2712"),
-            Color.parseColor("#6D3F22")
+            Color.parseColor("#D4935E"),
+            Color.parseColor("#9A5A32"),
+            Color.parseColor("#68371B"),
+            Color.parseColor("#43200E"),
+            Color.parseColor("#6A3B1E")
         ),
         floatArrayOf(0f, 0.32f, 0.70f, 0.92f, 1f),
         Shader.TileMode.CLAMP
@@ -250,10 +250,10 @@ class VolumetricMaterials {
     private val leatherFlapShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#A5673F"),
+            Color.parseColor("#AE6E43"),
             Color.parseColor("#754222"),
-            Color.parseColor("#4B2712"),
-            Color.parseColor("#64391D")
+            Color.parseColor("#472410"),
+            Color.parseColor("#653A1E")
         ),
         floatArrayOf(0f, 0.42f, 0.86f, 1f),
         Shader.TileMode.CLAMP
@@ -261,10 +261,10 @@ class VolumetricMaterials {
     private val velvetBlackShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#4F484B"),
+            Color.parseColor("#544C50"),
             Color.parseColor("#2A2527"),
-            Color.parseColor("#181516"),
-            Color.parseColor("#252022")
+            Color.parseColor("#161314"),
+            Color.parseColor("#241F21")
         ),
         floatArrayOf(0f, 0.40f, 0.86f, 1f),
         Shader.TileMode.CLAMP
@@ -294,10 +294,10 @@ class VolumetricMaterials {
     private val goggleLensShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#E4F7FF"),
-            Color.parseColor("#95CEE6"),
-            Color.parseColor("#4E799B"),
-            Color.parseColor("#2F4E69")
+            Color.parseColor("#F0FBFF"),
+            Color.parseColor("#8ED3F0"),
+            Color.parseColor("#3E78A6"),
+            Color.parseColor("#244766")
         ),
         floatArrayOf(0f, 0.40f, 0.82f, 1f),
         Shader.TileMode.CLAMP
@@ -305,11 +305,11 @@ class VolumetricMaterials {
     private val scarletCylinderShader = LinearGradient(
         0f, -1f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#FF7A7A"),
-            Color.parseColor("#DF2C2C"),
-            Color.parseColor("#A1161A"),
-            Color.parseColor("#7C0E12"),
-            Color.parseColor("#BC1E22")
+            Color.parseColor("#FF7E7E"),
+            Color.parseColor("#E22B2B"),
+            Color.parseColor("#A8151A"),
+            Color.parseColor("#780C11"),
+            Color.parseColor("#C21F23")
         ),
         floatArrayOf(0f, 0.28f, 0.68f, 0.90f, 1f),
         Shader.TileMode.CLAMP
@@ -317,11 +317,11 @@ class VolumetricMaterials {
     private val scarletSphereShader = RadialGradient(
         0f, 0f, 1f,
         intArrayOf(
-            Color.parseColor("#FF7878"),
-            Color.parseColor("#DC2828"),
-            Color.parseColor("#9E1519"),
-            Color.parseColor("#7A0D12"),
-            Color.parseColor("#BA1D21")
+            Color.parseColor("#FF7E7E"),
+            Color.parseColor("#E22B2B"),
+            Color.parseColor("#A8151A"),
+            Color.parseColor("#780C11"),
+            Color.parseColor("#C21F23")
         ),
         floatArrayOf(0f, 0.32f, 0.72f, 0.92f, 1f),
         Shader.TileMode.CLAMP
@@ -451,11 +451,15 @@ class VolumetricMaterials {
     }
     val furRimHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(140, 255, 255, 255)
+        color = Color.argb(175, 255, 255, 255)
     }
     val furAoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(56, 130, 112, 92)
+        color = Color.argb(46, 98, 92, 86)
+    }
+    val helmetGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(115, 255, 220, 185)
     }
     val leatherSpherePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -553,6 +557,10 @@ class VolumetricMaterials {
         style = Paint.Style.FILL
         shader = smokePuffShader
     }
+    val softSmokeTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = smokePuffShader
+    }
     val propDiscPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         shader = propDiscShader
@@ -594,9 +602,9 @@ class VolumetricMaterials {
     }
 
     fun syncStrokeWidths(u: Float) {
-        inkOuterPaint.strokeWidth = (1.68f * u).coerceAtLeast(1.45f)
-        inkInnerPaint.strokeWidth = (1.05f * u).coerceAtLeast(0.9f)
-        inkFinePaint.strokeWidth = (0.85f * u).coerceAtLeast(0.75f)
+        inkOuterPaint.strokeWidth = (1.52f * u).coerceAtLeast(1.35f)
+        inkInnerPaint.strokeWidth = (0.94f * u).coerceAtLeast(0.85f)
+        inkFinePaint.strokeWidth = (0.76f * u).coerceAtLeast(0.68f)
         stitchDashPaint.strokeWidth = (0.90f * u).coerceAtLeast(0.8f)
         glintWhitePaint.strokeWidth = (1.20f * u).coerceAtLeast(0.95f)
         glassesWirePaint.strokeWidth = (1.28f * u).coerceAtLeast(1.1f)

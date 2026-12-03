@@ -47,6 +47,7 @@ private class AviatorVisualController : CharacterVisualController {
 
     private var storyController: PlaneBuilderStory? = null
     private var campfireStoryController: CampfireStoryEvent? = null
+    private var iconVillageController: IconVillageStoryEvent? = null
 
     override val specialEvent: SpecialEventController = biplane
     override val convertibleEvent: SpecialEventController = convertible
@@ -63,6 +64,13 @@ private class AviatorVisualController : CharacterVisualController {
                 campfireStoryController = CampfireStoryEvent(rig)
             }
             return campfireStoryController
+        }
+    override val iconVillageStoryEvent: SpecialEventController?
+        get() {
+            if (iconVillageController == null) {
+                iconVillageController = IconVillageStoryEvent(rig)
+            }
+            return iconVillageController
         }
 
     // Spring-driven continuous 3D orientation & squash-stretch
@@ -88,6 +96,9 @@ private class AviatorVisualController : CharacterVisualController {
         convertible.reset()
         storyController?.reset()
         campfireStoryController?.reset()
+        if (iconVillageController?.isPausedForResume() != true) {
+            iconVillageController?.reset()
+        }
         bodyYawSpring.snap(74f)
         headYawSpring.snap(74f)
         headPitchSpring.snap(0f)
@@ -106,7 +117,8 @@ private class AviatorVisualController : CharacterVisualController {
         if (snapshot.state == CompanionState.SPECIAL_EVENT ||
             snapshot.state == CompanionState.CONVERTIBLE_EVENT ||
             snapshot.state == CompanionState.PLANE_STORY_EVENT ||
-            snapshot.state == CompanionState.CAMPFIRE_STORY_EVENT
+            snapshot.state == CompanionState.CAMPFIRE_STORY_EVENT ||
+            snapshot.state == CompanionState.ICON_VILLAGE_STORY_EVENT
         ) {
             return
         }

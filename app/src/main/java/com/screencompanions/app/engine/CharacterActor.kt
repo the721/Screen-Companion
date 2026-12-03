@@ -5,6 +5,7 @@ import com.screencompanions.app.model.GroundActivityType
 import com.screencompanions.app.model.MajorSceneType
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.StageCommand
+import com.screencompanions.app.model.VisibilityState
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -57,6 +58,7 @@ class CharacterActor(
 
     private var lastCompletedScene: MajorSceneType? = null
     private var nextMajorSceneTimerSec: Float = 30f
+    private var pausedSpecialState: CompanionState? = null
 
     private var hasCompletedExit: Boolean = false
 
@@ -77,7 +79,67 @@ class CharacterActor(
             state == CompanionState.SPECIAL_EVENT ||
             state == CompanionState.CONVERTIBLE_EVENT ||
             state == CompanionState.PLANE_STORY_EVENT ||
-            state == CompanionState.CAMPFIRE_STORY_EVENT
+            state == CompanionState.CAMPFIRE_STORY_EVENT ||
+            state == CompanionState.ICON_VILLAGE_STORY_EVENT
+    }
+
+    private fun controllerForState(s: CompanionState?): SpecialEventController? {
+        return when (s) {
+            CompanionState.SPECIAL_EVENT -> controller.specialEvent
+            CompanionState.CONVERTIBLE_EVENT -> controller.convertibleEvent
+            CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
+            CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
+            CompanionState.ICON_VILLAGE_STORY_EVENT -> controller.iconVillageStoryEvent
+            else -> null
+        }
+    }
+
+    fun onVisibilityChanged(
+        newState: VisibilityState,
+        world: PhysicsWorld,
+        scale: Float
+    ) {
+        if (newState != VisibilityState.ACTIVE_HOME) {
+            if (specialPhase == SpecialRunPhase.SCENE_ACTIVE) {
+                val activeCtrl = controllerForState(state)
+                if (activeCtrl != null && activeCtrl.supportsPauseAndResume) {
+                    activeCtrl.onPauseForAppSwitch()
+                    pausedSpecialState = state
+                    specialPhase = SpecialRunPhase.NONE
+                    if (!newState.shouldRender) {
+                        hasCompletedExit = true
+                    } else {
+                        hasCompletedExit = false
+                        currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+                        y = world.floorLedge.topY
+                        vx = 0f
+                        vy = 0f
+                        transitionTo(CompanionState.IDLE, durationSec = 2.5f)
+                    }
+                }
+            } else if (pausedSpecialState != null && !newState.shouldRender) {
+                hasCompletedExit = true
+            }
+        } else if (pausedSpecialState != null) {
+            val resumed = pausedSpecialState!!
+            val ctrl = controllerForState(resumed)
+            pausedSpecialState = null
+            if (ctrl != null) {
+                hasCompletedExit = false
+                hasLadderInHand = false
+                ladderTargetLedge = null
+                currentActivity = GroundActivityType.NONE
+                currentLedgeId = PhysicsWorld.FLOOR_LEDGE_ID
+                y = world.floorLedge.topY
+                vx = 0f
+                vy = 0f
+                state = resumed
+                stateTimeSec = 0f
+                stateDurationSec = 900f
+                specialPhase = SpecialRunPhase.SCENE_ACTIVE
+                ctrl.onResumeOnHomeScreen(world.metrics, world.elevatedLedges, scale)
+            }
+        }
     }
 
     fun onHiddenReset() {
@@ -89,6 +151,9 @@ class CharacterActor(
     }
 
     fun resetForWakeEntrance(world: PhysicsWorld, scale: Float) {
+        if (pausedSpecialState != null) {
+            return
+        }
         hasCompletedExit = false
         specialPhase = SpecialRunPhase.NONE
         hasLadderInHand = false
@@ -135,6 +200,8 @@ class CharacterActor(
         scale: Float,
         intervalSeconds: Int
     ) {
+        pausedSpecialState = null
+        controller.iconVillageStoryEvent?.forceReset()
         hasCompletedExit = false
         specialPhase = SpecialRunPhase.NONE
         hasLadderInHand = false
@@ -167,6 +234,9 @@ class CharacterActor(
             is StageCommand.TriggerPlaneStory -> {
                 launchMajorScene(MajorSceneType.PLANE_BUILDER_STORY, world, scale)
             }
+            is StageCommand.TriggerIconVillageStory -> {
+                launchMajorScene(MajorSceneType.ICON_VILLAGE_STORY, world, scale)
+            }
             is StageCommand.ClimbIconWithLadder -> {
                 launchMajorScene(MajorSceneType.LADDER_SHORTCUT, world, scale)
             }
@@ -197,13 +267,14 @@ class CharacterActor(
     ) {
         val d = world.metrics.density.coerceAtLeast(1f)
 
-        if (hasCompletedExit && state != CompanionState.EXITING) {
+        if (hasCompletedExit && state != CompanionState.EXITING && pausedSpecialState == null) {
             resetForWakeEntrance(world, scale)
         } else if (state != CompanionState.EXITING &&
             state != CompanionState.SPECIAL_EVENT &&
             state != CompanionState.CONVERTIBLE_EVENT &&
             state != CompanionState.PLANE_STORY_EVENT &&
             state != CompanionState.CAMPFIRE_STORY_EVENT &&
+            state != CompanionState.ICON_VILLAGE_STORY_EVENT &&
             isOutOfBounds(world)
         ) {
             resetForWakeEntrance(world, scale)
@@ -258,7 +329,8 @@ class CharacterActor(
             CompanionState.SPECIAL_EVENT,
             CompanionState.CONVERTIBLE_EVENT,
             CompanionState.PLANE_STORY_EVENT,
-            CompanionState.CAMPFIRE_STORY_EVENT -> updateSpecialControllerEvent(dt, world, scale)
+            CompanionState.CAMPFIRE_STORY_EVENT,
+            CompanionState.ICON_VILLAGE_STORY_EVENT -> updateSpecialControllerEvent(dt, world, scale)
             CompanionState.EXITING -> updateExiting(dt, world, scale)
         }
 
@@ -286,6 +358,10 @@ class CharacterActor(
                     controller.campfireStoryEvent?.draw(canvas, world.metrics, scale)
                     return
                 }
+                CompanionState.ICON_VILLAGE_STORY_EVENT -> {
+                    controller.iconVillageStoryEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
                 else -> Unit
             }
         }
@@ -299,7 +375,7 @@ class CharacterActor(
     }
 
     private fun pickNextNonRepeatingScene(world: PhysicsWorld): MajorSceneType {
-        val candidates = ArrayList<MajorSceneType>(9)
+        val candidates = ArrayList<MajorSceneType>(10)
         if (pack.manifest.supportsSpecialEvent) {
             if (controller.specialEvent != null) candidates.add(MajorSceneType.RED_BIPLANE)
             if (controller.convertibleEvent != null) candidates.add(MajorSceneType.RED_CONVERTIBLE)
@@ -307,6 +383,9 @@ class CharacterActor(
         }
         if (world.elevatedLedges.isNotEmpty()) {
             candidates.add(MajorSceneType.LADDER_SHORTCUT)
+            if (controller.iconVillageStoryEvent != null) {
+                candidates.add(MajorSceneType.ICON_VILLAGE_STORY)
+            }
         }
         candidates.add(MajorSceneType.CAMPFIRE)
         candidates.add(MajorSceneType.READING_LAMP)
@@ -344,6 +423,13 @@ class CharacterActor(
             MajorSceneType.PLANE_BUILDER_STORY -> beginSpecialControllerSequence(
                 targetState = CompanionState.PLANE_STORY_EVENT,
                 ctrl = controller.planeStoryEvent,
+                runOffFirst = false,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.ICON_VILLAGE_STORY -> beginSpecialControllerSequence(
+                targetState = CompanionState.ICON_VILLAGE_STORY_EVENT,
+                ctrl = controller.iconVillageStoryEvent,
                 runOffFirst = false,
                 world = world,
                 scale = scale
@@ -490,6 +576,7 @@ class CharacterActor(
             CompanionState.CONVERTIBLE_EVENT -> controller.convertibleEvent
             CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
             CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
+            CompanionState.ICON_VILLAGE_STORY_EVENT -> controller.iconVillageStoryEvent
             else -> null
         }
         if (activeCtrl == null) {
@@ -962,7 +1049,8 @@ class CharacterActor(
             (state == CompanionState.SPECIAL_EVENT ||
                 state == CompanionState.CONVERTIBLE_EVENT ||
                 state == CompanionState.PLANE_STORY_EVENT ||
-                state == CompanionState.CAMPFIRE_STORY_EVENT) &&
+                state == CompanionState.CAMPFIRE_STORY_EVENT ||
+                state == CompanionState.ICON_VILLAGE_STORY_EVENT) &&
                 (specialPhase == SpecialRunPhase.RUN_OFF_EDGE || specialPhase == SpecialRunPhase.STROLL_BACK_IN) ->
                 CompanionState.WALK
             state == CompanionState.PERCH_SHORTCUT -> {

@@ -55,26 +55,26 @@ class ScarfPhysics(
 
     private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(68, 92, 10, 14)
+        color = Color.argb(74, 88, 10, 14)
     }
 
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.argb(170, 255, 165, 165)
+        color = Color.argb(195, 255, 186, 186)
     }
 
     private val creasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.argb(120, 102, 14, 18)
+        color = Color.argb(128, 96, 14, 18)
     }
 
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#231C19")
+        color = Color.parseColor("#1F1815")
     }
 
     fun reset() {
@@ -291,8 +291,8 @@ class ScarfPhysics(
             creasePath.lineTo(nodeX[i], nodeY[i])
         }
 
-        outlinePaint.strokeWidth = (1.62f * unit).coerceAtLeast(1.45f)
-        highlightPaint.strokeWidth = (1.05f * unit).coerceAtLeast(0.95f)
+        outlinePaint.strokeWidth = (1.52f * unit).coerceAtLeast(1.35f)
+        highlightPaint.strokeWidth = (1.15f * unit).coerceAtLeast(0.95f)
         creasePaint.strokeWidth = (0.90f * unit).coerceAtLeast(0.80f)
 
         canvas.drawPath(ribbonPath, fillPaint)

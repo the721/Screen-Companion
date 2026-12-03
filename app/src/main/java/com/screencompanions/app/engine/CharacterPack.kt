@@ -20,6 +20,7 @@ enum class CompanionState {
     CONVERTIBLE_EVENT,
     PLANE_STORY_EVENT,
     CAMPFIRE_STORY_EVENT,
+    ICON_VILLAGE_STORY_EVENT,
     EXITING
 }
 
@@ -81,6 +82,21 @@ data class ActorSnapshot(
 )
 
 interface SpecialEventController {
+    val supportsPauseAndResume: Boolean
+        get() = false
+
+    fun isPausedForResume(): Boolean = false
+
+    fun onPauseForAppSwitch() {}
+
+    fun onResumeOnHomeScreen(
+        metrics: ScreenMetrics,
+        ledges: List<PlatformLedge>,
+        scale: Float
+    ) {}
+
+    fun forceReset() {}
+
     fun start(
         exitSide: Int,
         metrics: ScreenMetrics,
@@ -106,6 +122,9 @@ interface CharacterVisualController {
         get() = null
 
     val campfireStoryEvent: SpecialEventController?
+        get() = null
+
+    val iconVillageStoryEvent: SpecialEventController?
         get() = null
 
     fun onHiddenReset() {}

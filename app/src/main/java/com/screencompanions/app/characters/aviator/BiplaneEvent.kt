@@ -164,33 +164,41 @@ class IllustratedBiplaneRenderer(
         val r = (4.2f + 10.5f * t) * u
         val mat = rig.materials
 
-        // Painterly feathered multi-lobed cumulus cluster matching reference sky ribbon
         mat.drawRadialGlow(
             canvas = canvas,
             cx = cx - flightDir * (r * 0.34f),
             cy = cy + r * 0.18f,
-            radiusX = r * 1.12f,
-            radiusY = r * 0.92f,
-            paint = mat.smokePuffPaint,
+            radiusX = r * 1.18f,
+            radiusY = r * 0.96f,
+            paint = mat.softSmokeTrailPaint,
             alpha = (fade * 145f).toInt()
         )
         mat.drawRadialGlow(
             canvas = canvas,
             cx = cx + flightDir * (r * 0.28f),
             cy = cy + r * 0.10f,
-            radiusX = r * 0.98f,
-            radiusY = r * 0.85f,
-            paint = mat.smokePuffPaint,
+            radiusX = r * 1.04f,
+            radiusY = r * 0.88f,
+            paint = mat.softSmokeTrailPaint,
             alpha = (fade * 175f).toInt()
         )
         mat.drawRadialGlow(
             canvas = canvas,
             cx = cx,
             cy = cy - r * 0.14f,
-            radiusX = r * 1.08f,
-            radiusY = r * 0.96f,
+            radiusX = r * 1.14f,
+            radiusY = r * 1.00f,
             paint = mat.smokePuffPaint,
-            alpha = (fade * 215f).toInt()
+            alpha = (fade * 220f).toInt()
+        )
+        mat.drawRadialGlow(
+            canvas = canvas,
+            cx = cx + flightDir * (r * 0.12f),
+            cy = cy - r * 0.26f,
+            radiusX = r * 0.72f,
+            radiusY = r * 0.64f,
+            paint = mat.smokePuffPaint,
+            alpha = (fade * 185f).toInt()
         )
     }
 
@@ -277,13 +285,22 @@ class IllustratedBiplaneRenderer(
         canvas.drawRoundRect(-41.5f * u, -1.2f * u, -27.5f * u, 2.4f * u, 1.8f * u, 1.8f * u, mat.scarletCylinderPaint)
         canvas.drawRoundRect(-41.5f * u, -1.2f * u, -27.5f * u, 2.4f * u, 1.8f * u, 1.8f * u, mat.inkOuterPaint)
 
-        // 4. Sculpted Radial Engine Nose Cowling + Dark Louvers
+        // Fuselage exhaust manifold pipe peeking cleanly below nose cowling
+        mat.configureLinear(mat.chromePaint, 15f * u, 8.2f * u, 15f * u, 11.4f * u)
+        canvas.drawRoundRect(8.5f * u, 8.4f * u, 21.5f * u, 11.2f * u, 1.3f * u, 1.3f * u, mat.chromePaint)
+        canvas.drawRoundRect(8.5f * u, 8.4f * u, 21.5f * u, 11.2f * u, 1.3f * u, 1.3f * u, mat.inkInnerPaint)
+
+        // 4. Sculpted Radial Engine Nose Cowling + Dark Louvers + Metallic Rivets
         mat.configureLinear(mat.scarletCylinderPaint, 26f * u, -9.4f * u, 26f * u, 9.4f * u)
         canvas.drawRoundRect(21.8f * u, -9.4f * u, 31.8f * u, 9.4f * u, 4.4f * u, 4.4f * u, mat.scarletCylinderPaint)
+        canvas.drawLine(23.5f * u, -7.8f * u, 29.8f * u, -7.2f * u, mat.scarletSpecularPaint)
         canvas.drawRoundRect(21.8f * u, -9.4f * u, 31.8f * u, 9.4f * u, 4.4f * u, 4.4f * u, mat.inkOuterPaint)
         for (slot in -2..2) {
             val ly = slot * 2.8f * u
             canvas.drawLine(24.5f * u, ly, 29.2f * u, ly, cowlDarkLouversPaint)
+        }
+        for (rv in -2..2) {
+            canvas.drawCircle(20.6f * u, rv * 3.1f * u, 0.58f * u, mat.chromePaint)
         }
 
         // 5. Pilot Ace in Open Stitched-Leather Cockpit (reacts to turbulence or salutes!)
@@ -331,7 +348,7 @@ class IllustratedBiplaneRenderer(
         mat.configureLinear(mat.chromePaint, 7.5f * u, 19.6f * u, 7.5f * u, 21.4f * u)
         canvas.drawCircle(7.5f * u, 20.5f * u, 1.0f * u, mat.chromePaint)
 
-        // 7. Swept Crimson Lower Wing with Rib Shading
+        // 7. Swept Crimson Lower Wing with Underside Bevel & Rib Shading
         lowerWingPath.reset()
         lowerWingPath.moveTo(-12.5f * u, 4.2f * u)
         lowerWingPath.lineTo(19.5f * u, 3.4f * u)
@@ -341,6 +358,8 @@ class IllustratedBiplaneRenderer(
         lowerWingPath.close()
         mat.configureLinear(mat.scarletCylinderPaint, 3f * u, 3.4f * u, 3f * u, 9.8f * u)
         canvas.drawPath(lowerWingPath, mat.scarletCylinderPaint)
+        canvas.drawLine(-10f * u, 4.8f * u, 17.5f * u, 4.1f * u, mat.scarletSpecularPaint)
+        canvas.drawRoundRect(-12.2f * u, 7.4f * u, 18.0f * u, 9.4f * u, 1.0f * u, 1.0f * u, wingUnderRedPaint)
         for (rib in -8..14 step 6) {
             canvas.drawLine(rib * u, 4.2f * u, (rib - 1.2f) * u, 9.4f * u, mat.inkInnerPaint)
         }
@@ -356,7 +375,7 @@ class IllustratedBiplaneRenderer(
         canvas.drawLine(-1.5f * u, -18.0f * u + upperWingOffsetY, -2.5f * u, -8.5f * u, strutWoodPaint)
         canvas.drawLine(6.8f * u, -18.5f * u + upperWingOffsetY, 5.5f * u, -8.8f * u, strutWoodPaint)
 
-        // 9. Swept Parasol Upper Wing (3D banking perspective!)
+        // 9. Swept Parasol Upper Wing (3D banking perspective + beveled trailing edge!)
         val wTopY = (-21.5f - 2.6f * (upperWingPerspective - 1f)) * u + upperWingOffsetY
         val wBotY = (-16.2f + 2.4f * (upperWingPerspective - 1f)) * u + upperWingOffsetY
         upperWingPath.reset()
@@ -368,26 +387,29 @@ class IllustratedBiplaneRenderer(
         upperWingPath.close()
 
         canvas.drawPath(upperWingPath, wingTopRedPaint)
-        canvas.drawLine(-13f * u, wTopY + 0.7f * u, 22f * u, wTopY - 1.5f * u, mat.scarletSpecularPaint)
+        canvas.drawLine(-13f * u, wTopY + 0.6f * u, 22f * u, wTopY - 1.6f * u, mat.scarletSpecularPaint)
+        canvas.drawLine(-14f * u, wBotY - 0.6f * u, 21f * u, wBotY - 1.9f * u, wingUnderRedPaint)
         for (rib in -12..18 step 6) {
             canvas.drawLine(rib * u, wTopY - 1.9f * u, (rib - 1.4f) * u, wBotY - 1.4f * u, mat.inkInnerPaint)
         }
         canvas.drawPath(upperWingPath, mat.inkOuterPaint)
 
-        // 10. Feathered 360° Spinning Propeller Motion-Blur Disc + Chrome Spinner
+        // 10. Feathered 360° Spinning Propeller Motion-Blur Disc + Double Motion Arcs + Chrome Spinner
         val propCx = 33.2f * u
         mat.drawRadialGlow(
             canvas = canvas,
             cx = propCx,
             cy = 0f,
-            radiusX = 6.2f * u,
-            radiusY = 18.8f * u,
+            radiusX = 6.6f * u,
+            radiusY = 19.2f * u,
             paint = mat.propDiscPaint,
-            alpha = 215
+            alpha = 225
         )
         canvas.drawOval(propCx - 5.5f * u, -17.8f * u, propCx + 5.5f * u, 17.8f * u, mat.propRingPaint)
-        canvas.drawArc(propCx - 5.2f * u, -17.2f * u, propCx + 5.2f * u, 17.2f * u, propAngleDeg, 38f, true, mat.propSweepPaint)
-        canvas.drawArc(propCx - 5.2f * u, -17.2f * u, propCx + 5.2f * u, 17.2f * u, (propAngleDeg + 180f) % 360f, 38f, true, mat.propSweepPaint)
+        canvas.drawArc(propCx - 5.2f * u, -17.2f * u, propCx + 5.2f * u, 17.2f * u, propAngleDeg, 42f, true, mat.propSweepPaint)
+        canvas.drawArc(propCx - 5.2f * u, -17.2f * u, propCx + 5.2f * u, 17.2f * u, (propAngleDeg + 180f) % 360f, 42f, true, mat.propSweepPaint)
+        canvas.drawArc(propCx - 4.4f * u, -14.8f * u, propCx + 4.4f * u, 14.8f * u, (propAngleDeg + 20f) % 360f, 54f, false, mat.glintWhitePaint)
+        canvas.drawArc(propCx - 4.4f * u, -14.8f * u, propCx + 4.4f * u, 14.8f * u, (propAngleDeg + 200f) % 360f, 54f, false, mat.glintWhitePaint)
         mat.configureLinear(mat.chromePaint, propCx - 0.6f * u, -2.6f * u, propCx - 0.6f * u, 2.6f * u)
         canvas.drawCircle(propCx - 0.6f * u, 0f, 2.6f * u, mat.chromePaint)
         canvas.drawCircle(propCx - 0.6f * u, 0f, 2.6f * u, mat.inkOuterPaint)

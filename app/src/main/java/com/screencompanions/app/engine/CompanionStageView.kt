@@ -71,12 +71,20 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         val wasRendering = currentVisibility.shouldRender
         currentVisibility = newState
 
+        for (actor in activeActors.values) {
+            actor.onVisibilityChanged(newState, world, characterScale)
+        }
+
         if (newState.shouldRender) {
             for (actor in activeActors.values) {
-                if (!wasRendering ||
-                    actor.isOffScreenExited() ||
-                    actor.state == CompanionState.EXITING ||
-                    actor.isOutOfBounds(world)
+                val isSpecialScene = actor.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
+                    actor.state == CompanionState.PLANE_STORY_EVENT ||
+                    actor.state == CompanionState.CAMPFIRE_STORY_EVENT
+                if (!isSpecialScene &&
+                    (!wasRendering ||
+                        actor.isOffScreenExited() ||
+                        actor.state == CompanionState.EXITING ||
+                        actor.isOutOfBounds(world))
                 ) {
                     if (actor.isOffScreenExited() ||
                         actor.state == CompanionState.EXITING ||
@@ -241,7 +249,8 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
         if (cmd.requireHomeScreen) {
             val homeReady = currentVisibility == VisibilityState.ACTIVE_HOME
-            val iconsReady = cmd !is StageCommand.ClimbIconWithLadder || world.elevatedLedges.isNotEmpty()
+            val needsIcons = cmd is StageCommand.ClimbIconWithLadder || cmd is StageCommand.TriggerIconVillageStory
+            val iconsReady = !needsIcons || world.elevatedLedges.isNotEmpty()
             if ((!homeReady || !iconsReady) && elapsedMs < 1300L) {
                 return
             }

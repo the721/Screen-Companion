@@ -306,6 +306,7 @@ class AviatorActivities(
 
         materials.configureLinear(materials.oakWoodPaint, tx - halfW, ty, bx + halfW, by)
         canvas.drawPath(railPath, materials.oakWoodPaint)
+        canvas.drawLine(bx - halfW * 0.45f, by - 1f * u, tx - halfW * 0.45f, ty + 1f * u, rungHighlightPaint)
         canvas.drawLine(bx + halfW * 0.42f, by - 1f * u, tx + halfW * 0.42f, ty + 1f * u, oakShadePaint)
         canvas.drawPath(railPath, inkOuterPaint)
 
