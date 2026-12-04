@@ -299,6 +299,11 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.currentPoseIdx = 1
         dog.render.prevPoseIdx = 1
         dog.render.poseBlend = 1f
+        dog.render.animBand = 2
+        dog.render.atlasFrameIdx = 80
+        dog.render.prevAtlasFrameIdx = 80
+        dog.render.prevAtlasFaceSign = dog.render.facing
+        dog.render.atlasBandBlend = 1f
         dog.render.smoothPoseHeightMult = 0.94f
         dog.render.landSquash = 0f
         dog.render.hasBoneInMouth = false
@@ -443,8 +448,9 @@ class DogPackVisualController : CharacterVisualController {
         dog.missionTimer -= dt
         dog.actionLockTimer = max(0f, dog.actionLockTimer - dt)
         dog.facingFlipCooldown = max(0f, dog.facingFlipCooldown - dt)
+        dog.render.breathPhase += dt * 2.6f
         if (dog.render.turnProgress < 1f) {
-            dog.render.turnProgress = min(1f, dog.render.turnProgress + dt / 0.26f)
+            dog.render.turnProgress = min(1f, dog.render.turnProgress + dt / 0.38f)
         }
         if (dog.mission != DogMission.BED_SETTLE && dog.mission != DogMission.SLEEP_ON_BED) {
             dog.render.inBed = false
@@ -532,17 +538,28 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * (1f - exp(-12f * dt)).coerceIn(0f, 1f)
         dog.render.landSquash *= exp(-12f * dt)
 
-        // Drive continuous 60-frame sprite atlas animation index
-        dog.render.atlasFrameIdx = when {
+        // Drive continuous 300-frame (20x15) sprite atlas index with smooth state crossfading
+        val currentFaceSign = if (dog.render.turnProgress < 0.999f) {
+            if (dog.render.turnStartFacing >= 0f) 1f else -1f
+        } else {
+            if (dog.render.facing >= 0f) 1f else -1f
+        }
+
+        val newBand: Int
+        val newFrameIdx: Int
+        when {
             dog.render.turnProgress < 0.999f -> {
-                32 + (dog.render.turnProgress.coerceIn(0f, 1f) * 11.99f).toInt().coerceIn(0, 11)
+                newBand = 3
+                newFrameIdx = 160 + (dog.render.turnProgress.coerceIn(0f, 1f) * 59.99f).toInt().coerceIn(0, 59)
             }
             dog.render.action == DogAction.SLEEP -> {
+                newBand = 5
                 val u = (((dog.render.sleepBreathPhase / 6.283185f) % 1f) + 1f) % 1f
-                52 + (u * 8f).toInt().coerceIn(0, 7)
+                newFrameIdx = 260 + (u * 40f).toInt().coerceIn(0, 39)
             }
             dog.render.bedPulling || dog.render.action == DogAction.PLAY_BOW ||
                 dog.render.action == DogAction.DIG || dog.render.action == DogAction.CHEW_BONE -> {
+                newBand = 4
                 val phaseSrc = when {
                     dog.render.bedPulling -> dog.render.bedPullPhase
                     dog.render.action == DogAction.DIG -> (dog.render.digPhase / 6.283185f)
@@ -550,19 +567,35 @@ class DogPackVisualController : CharacterVisualController {
                     else -> (dog.render.tailPhase / 6.283185f)
                 }
                 val u = ((phaseSrc % 1f) + 1f) % 1f
-                44 + (u * 8f).toInt().coerceIn(0, 7)
+                newFrameIdx = 220 + (u * 40f).toInt().coerceIn(0, 39)
             }
             dog.render.action == DogAction.RUN || dog.render.action == DogAction.JUMP -> {
+                newBand = 2
                 val u = (((dog.render.stridePhase / 6.283185f) % 1f) + 1f) % 1f
-                16 + (u * 16f).toInt().coerceIn(0, 15)
+                newFrameIdx = 80 + (u * 80f).toInt().coerceIn(0, 79)
             }
             dog.render.currentPoseIdx == 1 || dog.render.action == DogAction.WALK ||
                 (dog.render.action == DogAction.DRAG_BED && absVx > lastBaseUnit * 0.2f) -> {
+                newBand = 1
                 val u = (((dog.render.stridePhase / 6.283185f) % 1f) + 1f) % 1f
-                (u * 16f).toInt().coerceIn(0, 15)
+                newFrameIdx = (u * 80f).toInt().coerceIn(0, 79)
             }
-            else -> 4
+            else -> {
+                newBand = 0
+                newFrameIdx = 0
+            }
         }
+
+        if (newBand != dog.render.animBand) {
+            dog.render.prevAtlasFrameIdx = dog.render.atlasFrameIdx
+            dog.render.prevAtlasFaceSign = currentFaceSign
+            dog.render.animBand = newBand
+            dog.render.atlasBandBlend = 0f
+        }
+        if (dog.render.atlasBandBlend < 1f) {
+            dog.render.atlasBandBlend = min(1f, dog.render.atlasBandBlend + dt / 0.14f)
+        }
+        dog.render.atlasFrameIdx = newFrameIdx
     }
 
     private fun setDogFacing(dog: DogAgent, newFacing: Float, force: Boolean = false) {

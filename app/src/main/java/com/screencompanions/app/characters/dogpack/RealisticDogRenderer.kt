@@ -128,7 +128,11 @@ class DogRenderState {
     var bedPulling: Boolean = false
     var bedPullPhase: Float = 0f
     var bedSettlePhase: Float = 1f
-    var atlasFrameIdx: Int = 4
+    var atlasFrameIdx: Int = 0
+    var animBand: Int = 0
+    var prevAtlasFrameIdx: Int = 0
+    var prevAtlasFaceSign: Float = 1f
+    var atlasBandBlend: Float = 1f
 }
 
 /**
@@ -167,6 +171,17 @@ class RealisticDogRenderer {
     private val srcRect = Rect()
     private val dstRect = RectF()
     private val dogAtlases = arrayOfNulls<Bitmap>(6)
+    private val atlasUseStamp = LongArray(6)
+    private var atlasUseClock: Long = 0L
+    private val atlasDecodeOpts = BitmapFactory.Options().apply { inScaled = false }
+    private val atlasResIds = intArrayOf(
+        R.drawable.dog_grey_dane_atlas,
+        R.drawable.dog_black_dane_atlas,
+        R.drawable.dog_kangal_atlas,
+        R.drawable.dog_pit_lab_atlas,
+        R.drawable.dog_border_collie_atlas,
+        R.drawable.dog_chow_atlas
+    )
     private var bedBitmap: Bitmap? = null
     private var bedFrontBitmap: Bitmap? = null
     private var boneBitmap: Bitmap? = null
@@ -177,20 +192,55 @@ class RealisticDogRenderer {
         val ctx = CompanionRuntimeBus.appContext ?: return
         spritesAttempted = true
         val res = ctx.resources
-        val atlasIds = intArrayOf(
-            R.drawable.dog_grey_dane_atlas,
-            R.drawable.dog_black_dane_atlas,
-            R.drawable.dog_kangal_atlas,
-            R.drawable.dog_pit_lab_atlas,
-            R.drawable.dog_border_collie_atlas,
-            R.drawable.dog_chow_atlas
-        )
-        for (b in 0 until 6) {
-            dogAtlases[b] = try { BitmapFactory.decodeResource(res, atlasIds[b]) } catch (_: Throwable) { null }
-        }
         bedBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bed) } catch (_: Throwable) { null }
         bedFrontBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bed_front) } catch (_: Throwable) { null }
         boneBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bone) } catch (_: Throwable) { null }
+    }
+
+    private fun getBreedAtlas(breedIdx: Int): Bitmap? {
+        val idx = breedIdx.coerceIn(0, 5)
+        atlasUseClock++
+        val existing = dogAtlases[idx]
+        if (existing != null && !existing.isRecycled) {
+            atlasUseStamp[idx] = atlasUseClock
+            return existing
+        }
+        val ctx = CompanionRuntimeBus.appContext ?: return null
+
+        // Keep at most MAX_CACHED_ATLASES decoded in RAM simultaneously
+        var loadedCount = 0
+        for (i in 0 until 6) {
+            val b = dogAtlases[i]
+            if (b != null && !b.isRecycled) loadedCount++
+        }
+        if (loadedCount >= MAX_CACHED_ATLASES) {
+            var oldestIdx = -1
+            var oldestStamp = Long.MAX_VALUE
+            for (i in 0 until 6) {
+                if (i == idx) continue
+                val b = dogAtlases[i]
+                if (b != null && atlasUseStamp[i] < oldestStamp) {
+                    oldestStamp = atlasUseStamp[i]
+                    oldestIdx = i
+                }
+            }
+            if (oldestIdx >= 0) {
+                dogAtlases[oldestIdx]?.recycle()
+                dogAtlases[oldestIdx] = null
+                atlasUseStamp[oldestIdx] = 0L
+            }
+        }
+
+        val decoded = try {
+            BitmapFactory.decodeResource(ctx.resources, atlasResIds[idx], atlasDecodeOpts)
+        } catch (_: Throwable) {
+            null
+        }
+        if (decoded != null) {
+            dogAtlases[idx] = decoded
+            atlasUseStamp[idx] = atlasUseClock
+        }
+        return decoded
     }
 
     // Unit-space gradients keyed to the 6 photographed dogs (cached to avoid draw-loop allocations)
@@ -386,9 +436,9 @@ class RealisticDogRenderer {
             shadowPaint
         )
 
-        // Render high-res 60-frame Pixar-cartoon sprite atlas
+        // Render high-res 300-frame (20x15) sprite atlas via on-demand LRU cache
         val breedIdx = dog.breed.ordinal.coerceIn(0, 5)
-        val atlasBmp = dogAtlases[breedIdx]
+        val atlasBmp = getBreedAtlas(breedIdx)
         if (atlasBmp != null) {
             draw3DSpriteDog(canvas, dog, atlasBmp, baseUnit, bodyLen, chestR)
             return
@@ -512,10 +562,15 @@ class RealisticDogRenderer {
         val drawW = drawH * (cellW.toFloat() / cellH.toFloat())
         val approxW = drawW * 0.84f
 
-        val squashY = (1f - dog.landSquash * 0.11f).coerceIn(0.84f, 1.08f)
+        val idleBreathMult = if (dog.action == DogAction.IDLE && !dog.inBed) {
+            1f + sin(dog.breathPhase) * 0.014f
+        } else {
+            1f
+        }
+        val squashY = ((1f - dog.landSquash * 0.11f) * idleBreathMult).coerceIn(0.84f, 1.08f)
         val squashX = 1f / squashY.coerceAtLeast(0.75f)
 
-        // During turnaround frames 32..43, the atlas handles the 180-deg flip & width smoothly itself
+        // During turnaround frames 160..219, the atlas handles the 180-deg flip & width smoothly itself
         val turnT = dog.turnProgress.coerceIn(0f, 1f)
         val faceSign = if (turnT < 0.999f) {
             if (dog.turnStartFacing >= 0f) 1f else -1f
@@ -540,13 +595,37 @@ class RealisticDogRenderer {
             drawPeeStream(canvas, -approxW * 0.24f, -targetH * 0.34f, dog.peeTargetX, 0f, dog.peeStreamProgress, baseUnit)
         }
 
-        val frameIdx = dog.atlasFrameIdx.coerceIn(0, ATLAS_FRAMES - 1)
-        val col = frameIdx % ATLAS_COLS
-        val row = frameIdx / ATLAS_COLS
-        srcRect.set(col * cellW, row * cellH, (col + 1) * cellW, (row + 1) * cellH)
         dstRect.set(-drawW * 0.5f, -drawH * 0.90f, drawW * 0.5f, drawH * 0.10f)
-        spritePaint.alpha = 255
-        canvas.drawBitmap(atlasBmp, srcRect, dstRect, spritePaint)
+        val curFrame = dog.atlasFrameIdx.coerceIn(0, ATLAS_FRAMES - 1)
+        val blend = dog.atlasBandBlend.coerceIn(0f, 1f)
+        if (blend < 0.99f) {
+            val prevFrame = dog.prevAtlasFrameIdx.coerceIn(0, ATLAS_FRAMES - 1)
+            val prevCol = prevFrame % ATLAS_COLS
+            val prevRow = prevFrame / ATLAS_COLS
+            srcRect.set(prevCol * cellW, prevRow * cellH, (prevCol + 1) * cellW, (prevRow + 1) * cellH)
+            spritePaint.alpha = ((1f - blend) * 255f).toInt().coerceIn(0, 255)
+            if (dog.prevAtlasFaceSign != faceSign) {
+                canvas.save()
+                canvas.scale(-1f, 1f)
+                canvas.drawBitmap(atlasBmp, srcRect, dstRect, spritePaint)
+                canvas.restore()
+            } else {
+                canvas.drawBitmap(atlasBmp, srcRect, dstRect, spritePaint)
+            }
+
+            val curCol = curFrame % ATLAS_COLS
+            val curRow = curFrame / ATLAS_COLS
+            srcRect.set(curCol * cellW, curRow * cellH, (curCol + 1) * cellW, (curRow + 1) * cellH)
+            spritePaint.alpha = (blend * 255f).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(atlasBmp, srcRect, dstRect, spritePaint)
+            spritePaint.alpha = 255
+        } else {
+            val curCol = curFrame % ATLAS_COLS
+            val curRow = curFrame / ATLAS_COLS
+            srcRect.set(curCol * cellW, curRow * cellH, (curCol + 1) * cellW, (curRow + 1) * cellH)
+            spritePaint.alpha = 255
+            canvas.drawBitmap(atlasBmp, srcRect, dstRect, spritePaint)
+        }
 
         if (dog.hasBoneInMouth) {
             drawBone(canvas, approxW * 0.34f, -targetH * (if (dog.currentPoseIdx == 3) 0.28f else 0.62f), 14f, baseUnit * 0.54f, 1f)
@@ -573,9 +652,10 @@ class RealisticDogRenderer {
     }
 
     companion object {
-        private const val ATLAS_COLS = 10
-        private const val ATLAS_ROWS = 6
-        private const val ATLAS_FRAMES = 60
+        private const val ATLAS_COLS = 20
+        private const val ATLAS_ROWS = 15
+        private const val ATLAS_FRAMES = 300
+        private const val MAX_CACHED_ATLASES = 3
     }
 
     private fun strideAngleForAction(
