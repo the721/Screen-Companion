@@ -225,7 +225,7 @@ class RealisticDogRenderer {
         style = Paint.Style.FILL
         color = 0xFF4B141E.toInt()
     }
-    private val tonguePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val mouthTonguePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFFE87285.toInt()
     }
@@ -1034,7 +1034,7 @@ class RealisticDogRenderer {
             rect.set(jx, jy - cavityH * 0.25f, jx + cavityW, jy + cavityH * 1.15f)
             canvas.drawOval(rect, mouthInnerPaint)
             rect.set(jx + cavityW * 0.25f, jy + cavityH * 0.35f, jx + cavityW * 0.88f, jy + cavityH * 1.05f)
-            canvas.drawOval(rect, tonguePaint)
+            canvas.drawOval(rect, mouthTonguePaint)
             // Small upper canine tip
             canvas.drawCircle(jx + cavityW * 0.72f, jy + cavityH * 0.12f, max(1.2f, baseUnit * 0.028f), toothPaint)
         }
