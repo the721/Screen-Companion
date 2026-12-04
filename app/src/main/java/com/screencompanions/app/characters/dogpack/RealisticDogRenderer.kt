@@ -457,29 +457,18 @@ class RealisticDogRenderer {
     ) {
         if (alpha <= 2) return
         if (poseSlot == 1) {
-            // Smooth 2-frame gallop stride crossfade between run1 (extended) and run2 (gathered)
-            val run1 = dogBitmaps[breedIdx][1] ?: fallbackBmp
-            val run2 = dogBitmaps[breedIdx][2] ?: run1
-            val rawMix = (0.5f + 0.5f * sin(dog.stridePhase)).coerceIn(0f, 1f)
-            val strideMix = rawMix * rawMix * (3f - 2f * rawMix)
-            val w1 = (alpha * (1f - strideMix)).toInt().coerceIn(0, 255)
-            val w2 = (alpha * strideMix).toInt().coerceIn(0, 255)
-            if (w1 > 3) {
-                val aspect1 = run1.width.toFloat() / run1.height.toFloat().coerceAtLeast(1f)
-                val dw1 = targetH * aspect1
-                srcRect.set(0, 0, run1.width, run1.height)
-                dstRect.set(-dw1 * 0.5f, -targetH * 0.96f, dw1 * 0.5f, targetH * 0.04f)
-                spritePaint.alpha = w1
-                canvas.drawBitmap(run1, srcRect, dstRect, spritePaint)
+            // Crisp 2-frame gallop stride flip driven smoothly by physical velocity & bounce
+            val chosen = if (sin(dog.stridePhase) >= 0f) {
+                dogBitmaps[breedIdx][1] ?: fallbackBmp
+            } else {
+                dogBitmaps[breedIdx][2] ?: dogBitmaps[breedIdx][1] ?: fallbackBmp
             }
-            if (w2 > 3) {
-                val aspect2 = run2.width.toFloat() / run2.height.toFloat().coerceAtLeast(1f)
-                val dw2 = targetH * aspect2
-                srcRect.set(0, 0, run2.width, run2.height)
-                dstRect.set(-dw2 * 0.5f, -targetH * 0.96f, dw2 * 0.5f, targetH * 0.04f)
-                spritePaint.alpha = w2
-                canvas.drawBitmap(run2, srcRect, dstRect, spritePaint)
-            }
+            val aspect = chosen.width.toFloat() / chosen.height.toFloat().coerceAtLeast(1f)
+            val dw = targetH * aspect
+            srcRect.set(0, 0, chosen.width, chosen.height)
+            dstRect.set(-dw * 0.5f, -targetH * 0.96f, dw * 0.5f, targetH * 0.04f)
+            spritePaint.alpha = alpha.coerceIn(0, 255)
+            canvas.drawBitmap(chosen, srcRect, dstRect, spritePaint)
             return
         }
         val mapped = when (poseSlot) {
@@ -521,15 +510,13 @@ class RealisticDogRenderer {
         }
         val squashY = baseSquash * (1f - dog.landSquash * 0.11f)
         val squashX = 1f / squashY.coerceAtLeast(0.75f)
-        val safeFacing = if (abs(dog.renderFacing) < 0.14f) {
-            if (dog.renderFacing >= 0f) 0.14f else -0.14f
-        } else {
-            dog.renderFacing
-        }
+        val faceSign = if (dog.renderFacing >= 0f) 1f else -1f
+        val turnWidthScale = 0.72f + 0.28f * abs(dog.renderFacing).coerceIn(0f, 1f)
+        val transitionBounce = 1f - (1f - dog.poseBlend.coerceIn(0f, 1f)) * 0.06f
 
         canvas.save()
         canvas.translate(dog.x, dog.y + walkBobY)
-        canvas.scale(safeFacing * squashX, squashY)
+        canvas.scale(faceSign * turnWidthScale * squashX, squashY * transitionBounce)
         if (abs(dog.smoothTiltDeg) > 0.2f) {
             canvas.rotate(dog.smoothTiltDeg, 0f, -targetH * 0.35f)
         }
@@ -541,14 +528,7 @@ class RealisticDogRenderer {
             drawPeeStream(canvas, -approxW * 0.24f, -targetH * 0.34f, dog.peeTargetX, 0f, dog.peeStreamProgress, baseUnit)
         }
 
-        val rawBlend = dog.poseBlend.coerceIn(0f, 1f)
-        val smoothBlend = rawBlend * rawBlend * (3f - 2f * rawBlend)
-        if (smoothBlend < 0.98f && dog.prevPoseIdx != dog.currentPoseIdx) {
-            drawPoseSprite(canvas, dog, breedIdx, dog.prevPoseIdx, idleBmp, targetH, ((1f - smoothBlend) * 255f).toInt())
-            drawPoseSprite(canvas, dog, breedIdx, dog.currentPoseIdx, idleBmp, targetH, (smoothBlend * 255f).toInt())
-        } else {
-            drawPoseSprite(canvas, dog, breedIdx, dog.currentPoseIdx, idleBmp, targetH, 255)
-        }
+        drawPoseSprite(canvas, dog, breedIdx, dog.currentPoseIdx, idleBmp, targetH, 255)
         spritePaint.alpha = 255
 
         if (dog.hasBoneInMouth) {

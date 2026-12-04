@@ -645,19 +645,43 @@ class IllustratedBiplaneRenderer(
         val rollRad = Rig3DMath.degToRad(normRoll)
         val sinRoll = sin(rollRad)
         val cosRoll = cos(rollRad)
-        val invRaw = ((1f - cosRoll) * 0.5f).coerceIn(0f, 1f)
-        val invertedMix = if (bellyPlaneBitmap != null) invRaw * invRaw * (3f - 2f * invRaw) else 0f
+        val isInverted = (cosRoll < 0f) && (bellyPlaneBitmap != null)
 
-        // Smooth 3D roll perspective tilt + gentle wingtip foreshorten during knife-edge roll
-        val rollPerspY = 0.72f + 0.28f * abs(cosRoll)
-        val tiltXDeg = (sinRoll * 44f + bankRollDeg * 0.42f * cosRoll).coerceIn(-52f, 52f)
-        val tiltZDeg = (sinRoll * 20f * flightDir).coerceIn(-26f, 26f)
-        val residualYawDeg = when {
-            yawClamped >= 45f -> (yawClamped - 68f) * 0.35f
-            yawClamped >= 0f -> (yawClamped - 22f) * 0.35f
-            yawClamped <= -45f -> (yawClamped + 68f) * 0.35f
-            else -> (yawClamped + 22f) * 0.35f
+        // Crisp knife-edge compression at 90°/270° flips cleanly between upright and inverted belly with zero X-wing ghosting
+        val rollPerspY = 0.28f + 0.72f * abs(cosRoll)
+        val tiltXDeg = (sinRoll * 52f + bankRollDeg * 0.42f * cosRoll).coerceIn(-56f, 56f)
+        val tiltZDeg = (sinRoll * 18f * flightDir).coerceIn(-24f, 24f)
+
+        val viewKind: Int
+        val viewCenterYaw: Float
+        val chosenBmp: Bitmap
+        if (isInverted) {
+            viewKind = 5
+            viewCenterYaw = 0f
+            chosenBmp = bellyPlaneBitmap ?: sideBmp
+        } else if (yawClamped >= 64f && frontPlaneBitmap != null) {
+            viewKind = 3
+            viewCenterYaw = 84f
+            chosenBmp = frontPlaneBitmap ?: sideBmp
+        } else if (yawClamped >= 20f && bankTowardBitmap != null) {
+            viewKind = 1
+            viewCenterYaw = 42f
+            chosenBmp = bankTowardBitmap ?: sideBmp
+        } else if (yawClamped <= -64f && rearPlaneBitmap != null) {
+            viewKind = 4
+            viewCenterYaw = -84f
+            chosenBmp = rearPlaneBitmap ?: sideBmp
+        } else if (yawClamped <= -20f && bankAwayBitmap != null) {
+            viewKind = 2
+            viewCenterYaw = -42f
+            chosenBmp = bankAwayBitmap ?: sideBmp
+        } else {
+            viewKind = 0
+            viewCenterYaw = 0f
+            chosenBmp = sideBmp
         }
+
+        val residualYawDeg = (yawClamped - viewCenterYaw).coerceIn(-24f, 24f)
 
         canvas.save()
         canvas.translate(planeX, planeY)
@@ -667,7 +691,7 @@ class IllustratedBiplaneRenderer(
         cam3D.save()
         cam3D.setLocation(0f, 0f, -18f)
         cam3D.rotateX(tiltXDeg)
-        cam3D.rotateY(residualYawDeg.coerceIn(-28f, 28f))
+        cam3D.rotateY(residualYawDeg)
         cam3D.getMatrix(camMatrix)
         cam3D.restore()
         canvas.concat(camMatrix)
@@ -692,57 +716,55 @@ class IllustratedBiplaneRenderer(
             canvas.drawCircle(mainX, mainY, 1.0f * u, crimsonHubPaint)
         }
 
-        // Subtle atmospheric distance fade when deep in far sky (0.24x .. 1.85x)
-        val baseAlpha = (168 + (zDepthScale * 76f).toInt()).coerceIn(170, 255)
-        val uprightBudget = (baseAlpha * (1f - invertedMix)).toInt().coerceIn(0, 255)
-        val bellyAlpha = (baseAlpha * invertedMix).toInt().coerceIn(0, 255)
-
-        // Compute smooth piecewise crossfade between the 5 yaw sprites (-90 rear .. 0 side .. +90 front)
-        if (uprightBudget > 3) {
-            when {
-                yawClamped >= 45f -> {
-                    val t = ((yawClamped - 45f) / 45f).coerceIn(0f, 1f)
-                    val s = t * t * (3f - 2f * t)
-                    drawBlendedPlaneBitmap(canvas, bankTowardBitmap ?: sideBmp, planeSpanPx, (uprightBudget * (1f - s)).toInt())
-                    drawBlendedPlaneBitmap(canvas, frontPlaneBitmap ?: bankTowardBitmap ?: sideBmp, planeSpanPx, (uprightBudget * s).toInt())
-                }
-                yawClamped >= 0f -> {
-                    val t = (yawClamped / 45f).coerceIn(0f, 1f)
-                    val s = t * t * (3f - 2f * t)
-                    drawBlendedPlaneBitmap(canvas, sideBmp, planeSpanPx, (uprightBudget * (1f - s)).toInt())
-                    drawBlendedPlaneBitmap(canvas, bankTowardBitmap ?: sideBmp, planeSpanPx, (uprightBudget * s).toInt())
-                }
-                yawClamped >= -45f -> {
-                    val t = (-yawClamped / 45f).coerceIn(0f, 1f)
-                    val s = t * t * (3f - 2f * t)
-                    drawBlendedPlaneBitmap(canvas, sideBmp, planeSpanPx, (uprightBudget * (1f - s)).toInt())
-                    drawBlendedPlaneBitmap(canvas, bankAwayBitmap ?: sideBmp, planeSpanPx, (uprightBudget * s).toInt())
-                }
-                else -> {
-                    val t = ((-yawClamped - 45f) / 45f).coerceIn(0f, 1f)
-                    val s = t * t * (3f - 2f * t)
-                    drawBlendedPlaneBitmap(canvas, bankAwayBitmap ?: sideBmp, planeSpanPx, (uprightBudget * (1f - s)).toInt())
-                    drawBlendedPlaneBitmap(canvas, rearPlaneBitmap ?: bankAwayBitmap ?: sideBmp, planeSpanPx, (uprightBudget * s).toInt())
-                }
-            }
-        }
-        if (bellyAlpha > 3) {
-            drawBlendedPlaneBitmap(canvas, bellyPlaneBitmap, planeSpanPx, bellyAlpha)
-        }
+        // Single solid opaque Cardinal RG sprite (subtle distance fade in deep sky)
+        val baseAlpha = (210 + (zDepthScale * 45f).toInt()).coerceIn(210, 255)
+        drawBlendedPlaneBitmap(canvas, chosenBmp, planeSpanPx, baseAlpha)
         planeSpritePaint.alpha = 255
 
-        // Animated 3D spinning propeller blur arc positioned dynamically by 3D yaw angle (hidden in pure tail view)
-        if (yawClamped > -58f) {
-            val yawFrac = ((yawClamped + 58f) / 148f).coerceIn(0f, 1f)
-            val propRx = (3.6f + 10.5f * max(0f, yawClamped / 90f)) * u
-            val propRy = 13.8f * u
-            val propX = planeSpanPx * (0.445f * (1f - max(0f, yawClamped / 90f)))
-            val propY = approxH * (0.035f - 0.12f * invertedMix)
-            val propAlpha = (115f * yawFrac * (zDepthScale.coerceIn(0.4f, 1.2f))).toInt().coerceIn(30, 125)
-            propWhiteTipPaint.strokeWidth = (2.1f * u).coerceAtLeast(1.4f)
+        // Animated spinning propeller blur anchored to each camera angle's exact nose spinner (hidden in rear view)
+        if (viewKind != 4) {
+            val propX: Float
+            val propY: Float
+            val propRx: Float
+            val propRy: Float
+            when (viewKind) {
+                1 -> {
+                    propX = planeSpanPx * 0.355f
+                    propY = approxH * 0.17f
+                    propRx = 5.0f * u
+                    propRy = 11.5f * u
+                }
+                2 -> {
+                    propX = planeSpanPx * 0.31f
+                    propY = -approxH * 0.23f
+                    propRx = 4.0f * u
+                    propRy = 10.0f * u
+                }
+                3 -> {
+                    propX = 0f
+                    propY = approxH * 0.14f
+                    propRx = 12.2f * u
+                    propRy = 12.2f * u
+                }
+                5 -> {
+                    propX = planeSpanPx * 0.44f
+                    propY = -approxH * 0.15f
+                    propRx = 3.4f * u
+                    propRy = 13.0f * u
+                }
+                else -> {
+                    propX = planeSpanPx * 0.455f
+                    propY = approxH * 0.03f
+                    propRx = 3.2f * u
+                    propRy = 13.5f * u
+                }
+            }
+            val propAlpha = (95f * zDepthScale.coerceIn(0.45f, 1.15f)).toInt().coerceIn(30, 115)
+            propWhiteTipPaint.strokeWidth = (1.6f * u).coerceAtLeast(1.1f)
+            propWhiteTipPaint.alpha = 155
             mat.drawRadialGlow(canvas, propX, propY, propRx, propRy, mat.propDiscPaint, propAlpha)
-            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, propAngleDeg, 38f, false, propWhiteTipPaint)
-            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, (propAngleDeg + 180f) % 360f, 38f, false, propWhiteTipPaint)
+            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, propAngleDeg, 36f, false, propWhiteTipPaint)
+            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, (propAngleDeg + 180f) % 360f, 36f, false, propWhiteTipPaint)
         }
 
         // Wind-shear turbulence streaks on phone shake
