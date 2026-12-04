@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import com.screencompanions.app.engine.SpecialEventController
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.ScreenMetrics
+import com.screencompanions.app.render3d.Scene3DBridge
 import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -448,7 +449,7 @@ class PlaneBuilderStory(
                 pitchDeg = 0f,
                 u = u
             )
-        } else {
+        } else if (!Scene3DBridge.glReady) {
             for (step in 0 until MAX_STORY_PUFFS) {
                 val idx = (nextPuffIndex + step) % MAX_STORY_PUFFS
                 val age = puffAge[idx]
@@ -1312,6 +1313,57 @@ class PlaneBuilderStory(
             windStrengthDpPerSec = (if (t < 5.2f) 52f else 98f) + flightTurbulence.intensity * 78f,
             segmentLengthDp = 4.6f
         )
+
+        val pSnap = Scene3DBridge.planeSnapshot()
+        pSnap.visible = true
+        pSnap.screenXPx = flightRenderX
+        pSnap.screenYPx = flightRenderY
+        pSnap.scale = activeScale * flightZScale
+        pSnap.propAngleDeg = flightPropAngleDeg
+        pSnap.propRpmNorm = if (t < 5.2f) ((t - 2.2f) / 3.0f).coerceIn(0.18f, 1f) else 1f
+        pSnap.gearDown = flightGearExtended
+        pSnap.alpha = 1f
+
+        if (t >= 11.5f) {
+            pSnap.depthNorm = ((1.92f - flightSampleNow.wz) * 0.45f).coerceIn(-1.2f, 1.2f)
+            var fvx = (flightSampleNext.wx - flightSampleNow.wx) * 1.15f
+            var fvy = -(flightSampleNext.wy - flightSampleNow.wy) * 0.90f
+            var fvz = -(flightSampleNext.wz - flightSampleNow.wz) * 0.52f
+            val fLen = sqrt((fvx * fvx + fvy * fvy + fvz * fvz).toDouble()).toFloat()
+            if (fLen > 1e-5f) {
+                fvx /= fLen; fvy /= fLen; fvz /= fLen
+            } else {
+                fvx = flightDir.toFloat(); fvy = 0f; fvz = 0f
+            }
+            pSnap.forwardX = fvx
+            pSnap.forwardY = fvy
+            pSnap.forwardZ = fvz
+            pSnap.rollDeg = flightBarrelRollDeg + flightBankSpring.value + flightTurbulence.bankOffsetDeg
+        } else {
+            pSnap.depthNorm = 0f
+            val climbRad = Rig3DMath.degToRad(-flightPitchDeg)
+            pSnap.forwardX = flightDir.toFloat() * cos(climbRad)
+            pSnap.forwardY = sin(climbRad)
+            pSnap.forwardZ = 0f
+            pSnap.rollDeg = flightBankSpring.value + flightTurbulence.bankOffsetDeg
+        }
+
+        for (step in 0 until MAX_STORY_PUFFS) {
+            val idx = (nextPuffIndex + step) % MAX_STORY_PUFFS
+            val age = puffAge[idx]
+            if (age >= 0f) {
+                val tAge = (age / STORY_PUFF_LIFETIME_SEC).coerceIn(0f, 1f)
+                val fade = (1f - tAge) * (1f - tAge * 0.25f)
+                val rad = (4.8f + 11.5f * tAge) * u * puffScale[idx]
+                Scene3DBridge.addSmoke(
+                    xPx = puffX[idx],
+                    yPx = puffY[idx],
+                    depthNorm = pSnap.depthNorm - 0.1f,
+                    radiusPx = rad,
+                    alpha = (fade * 0.72f).coerceIn(0f, 1f)
+                )
+            }
+        }
 
         return true
     }

@@ -1,20 +1,16 @@
 package com.screencompanions.app.characters.aviator
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
-import com.screencompanions.app.R
 import com.screencompanions.app.engine.SpecialEventController
 import com.screencompanions.app.model.PlatformLedge
 import com.screencompanions.app.model.ScreenMetrics
+import com.screencompanions.app.render3d.Scene3DBridge
 import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -22,6 +18,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -198,31 +195,6 @@ class IllustratedBiplaneRenderer(
         strokeCap = Paint.Cap.ROUND
         color = Color.argb(148, 224, 245, 255)
     }
-    private val planeSpritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val cam3D = Camera()
-    private val camMatrix = Matrix()
-    private val planeSrcRect = Rect()
-    private val planeDstRect = RectF()
-    private var sidePlaneBitmap: Bitmap? = null
-    private var bankTowardBitmap: Bitmap? = null
-    private var bankAwayBitmap: Bitmap? = null
-    private var frontPlaneBitmap: Bitmap? = null
-    private var rearPlaneBitmap: Bitmap? = null
-    private var bellyPlaneBitmap: Bitmap? = null
-    private var planeSpritesLoaded = false
-
-    private fun ensurePlaneSpritesLoaded() {
-        if (planeSpritesLoaded) return
-        val ctx = CompanionRuntimeBus.appContext ?: return
-        planeSpritesLoaded = true
-        val res = ctx.resources
-        sidePlaneBitmap = try { BitmapFactory.decodeResource(res, R.drawable.plane_cardinal_side) } catch (_: Throwable) { null }
-        bankTowardBitmap = try { BitmapFactory.decodeResource(res, R.drawable.plane_cardinal_bank_toward) } catch (_: Throwable) { null }
-        bankAwayBitmap = try { BitmapFactory.decodeResource(res, R.drawable.plane_cardinal_bank_away) } catch (_: Throwable) { null }
-        frontPlaneBitmap = try { BitmapFactory.decodeResource(res, R.drawable.plane_cardinal_front) } catch (_: Throwable) { null }
-        rearPlaneBitmap = try { BitmapFactory.decodeResource(res, R.drawable.plane_cardinal_rear) } catch (_: Throwable) { null }
-        bellyPlaneBitmap = try { BitmapFactory.decodeResource(res, R.drawable.plane_cardinal_belly) } catch (_: Throwable) { null }
-    }
 
     fun drawFluffySmokePuff(
         canvas: Canvas,
@@ -297,31 +269,9 @@ class IllustratedBiplaneRenderer(
         yaw3DDeg: Float = 0f,
         barrelRollDeg: Float = 0f
     ) {
-        ensurePlaneSpritesLoaded()
+        if (Scene3DBridge.glReady) return
         val mat = rig.materials
         mat.syncStrokeWidths(u)
-
-        val sideBmp = sidePlaneBitmap
-        if (sideBmp != null) {
-            draw3DSpriteCardinalRG(
-                canvas = canvas,
-                sideBmp = sideBmp,
-                planeX = planeX,
-                planeY = planeY,
-                flightDir = flightDir,
-                pitchDeg = pitchDeg,
-                bankRollDeg = bankRollDeg,
-                yaw3DDeg = yaw3DDeg,
-                barrelRollDeg = barrelRollDeg,
-                zDepthScale = zDepthScale,
-                gearExtended = gearExtended,
-                turbulenceIntensity = turbulenceIntensity,
-                gustClockSec = gustClockSec,
-                propAngleDeg = propAngleDeg,
-                u = u
-            )
-            return
-        }
 
         val thinInk = (mat.inkOuterPaint.strokeWidth * 0.62f).coerceAtLeast(0.8f)
         val prevInkW = mat.inkOuterPaint.strokeWidth
@@ -590,192 +540,6 @@ class IllustratedBiplaneRenderer(
                 val phase = ((gustClockSec * 2.8f + g * 0.34f) % 1f)
                 val gx = (24f - phase * 68f) * u
                 val gy = (-22f + g * 16f) * u + sin(gustClockSec * 12f + g * 2f) * 3.5f * u
-                gustPath.reset()
-                gustPath.moveTo(gx, gy)
-                gustPath.quadTo(gx - streakLen * 0.5f, gy - 2.6f * u, gx - streakLen, gy + 1.2f * u)
-                canvas.drawPath(gustPath, gustStreakPaint)
-            }
-        }
-
-        canvas.restore()
-    }
-
-    private fun drawBlendedPlaneBitmap(
-        canvas: Canvas,
-        bmp: Bitmap?,
-        spanPx: Float,
-        alpha: Int
-    ) {
-        if (bmp == null || alpha <= 3) return
-        val aspect = bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
-        val drawW = spanPx
-        val drawH = drawW * aspect
-        planeSpritePaint.alpha = alpha.coerceIn(0, 255)
-        planeSrcRect.set(0, 0, bmp.width, bmp.height)
-        planeDstRect.set(-drawW * 0.5f, -drawH * 0.5f, drawW * 0.5f, drawH * 0.5f)
-        canvas.drawBitmap(bmp, planeSrcRect, planeDstRect, planeSpritePaint)
-    }
-
-    private fun draw3DSpriteCardinalRG(
-        canvas: Canvas,
-        sideBmp: Bitmap,
-        planeX: Float,
-        planeY: Float,
-        flightDir: Int,
-        pitchDeg: Float,
-        bankRollDeg: Float,
-        yaw3DDeg: Float,
-        barrelRollDeg: Float,
-        zDepthScale: Float,
-        gearExtended: Float,
-        turbulenceIntensity: Float,
-        gustClockSec: Float,
-        propAngleDeg: Float,
-        u: Float
-    ) {
-        val mat = rig.materials
-        val yawClamped = yaw3DDeg.coerceIn(-90f, 90f)
-        // Perspective span narrows naturally toward head-on/tail-on views
-        val frontalForeshorten = (1f - 0.14f * (abs(yawClamped) / 90f))
-        val planeSpanPx = 96f * u * frontalForeshorten
-        val baseAspect = sideBmp.height.toFloat() / sideBmp.width.toFloat().coerceAtLeast(1f)
-        val approxH = planeSpanPx * baseAspect
-
-        val normRoll = ((barrelRollDeg % 360f) + 360f) % 360f
-        val rollRad = Rig3DMath.degToRad(normRoll)
-        val sinRoll = sin(rollRad)
-        val cosRoll = cos(rollRad)
-        val isInverted = (cosRoll < 0f) && (bellyPlaneBitmap != null)
-
-        // Crisp knife-edge compression at 90°/270° flips cleanly between upright and inverted belly with zero X-wing ghosting
-        val rollPerspY = 0.28f + 0.72f * abs(cosRoll)
-        val tiltXDeg = (sinRoll * 52f + bankRollDeg * 0.42f * cosRoll).coerceIn(-56f, 56f)
-        val tiltZDeg = (sinRoll * 18f * flightDir).coerceIn(-24f, 24f)
-
-        val viewKind: Int
-        val viewCenterYaw: Float
-        val chosenBmp: Bitmap
-        if (isInverted) {
-            viewKind = 5
-            viewCenterYaw = 0f
-            chosenBmp = bellyPlaneBitmap ?: sideBmp
-        } else if (yawClamped >= 64f && frontPlaneBitmap != null) {
-            viewKind = 3
-            viewCenterYaw = 84f
-            chosenBmp = frontPlaneBitmap ?: sideBmp
-        } else if (yawClamped >= 20f && bankTowardBitmap != null) {
-            viewKind = 1
-            viewCenterYaw = 42f
-            chosenBmp = bankTowardBitmap ?: sideBmp
-        } else if (yawClamped <= -64f && rearPlaneBitmap != null) {
-            viewKind = 4
-            viewCenterYaw = -84f
-            chosenBmp = rearPlaneBitmap ?: sideBmp
-        } else if (yawClamped <= -20f && bankAwayBitmap != null) {
-            viewKind = 2
-            viewCenterYaw = -42f
-            chosenBmp = bankAwayBitmap ?: sideBmp
-        } else {
-            viewKind = 0
-            viewCenterYaw = 0f
-            chosenBmp = sideBmp
-        }
-
-        val residualYawDeg = (yawClamped - viewCenterYaw).coerceIn(-24f, 24f)
-
-        canvas.save()
-        canvas.translate(planeX, planeY)
-        canvas.scale(flightDir.toFloat() * zDepthScale, zDepthScale * rollPerspY)
-        canvas.rotate(pitchDeg + tiltZDeg)
-
-        cam3D.save()
-        cam3D.setLocation(0f, 0f, -18f)
-        cam3D.rotateX(tiltXDeg)
-        cam3D.rotateY(residualYawDeg)
-        cam3D.getMatrix(camMatrix)
-        cam3D.restore()
-        canvas.concat(camMatrix)
-
-        // Optional extending/retracting tricycle landing gear below Cardinal belly (during takeoff)
-        val gDrop = gearExtended.coerceIn(0f, 1f)
-        if (gDrop > 0.04f) {
-            gearStrutPaint.strokeWidth = (1.85f * u).coerceAtLeast(1.3f)
-            val noseX = planeSpanPx * 0.29f
-            val noseY = approxH * 0.34f + 11f * u * gDrop
-            canvas.drawLine(planeSpanPx * 0.27f, approxH * 0.25f, noseX, noseY, gearStrutPaint)
-            mat.configureSphere(mat.velvetBlackPaint, noseX, noseY, 3.3f * u, 3.3f * u)
-            canvas.drawCircle(noseX, noseY, 3.3f * u, mat.velvetBlackPaint)
-            canvas.drawCircle(noseX, noseY, 1.5f * u, mat.chromePaint)
-
-            val mainX = -planeSpanPx * 0.03f
-            val mainY = approxH * 0.36f + 12f * u * gDrop
-            canvas.drawLine(planeSpanPx * 0.02f, approxH * 0.28f, mainX, mainY, gearStrutPaint)
-            mat.configureSphere(mat.velvetBlackPaint, mainX, mainY, 4.3f * u, 4.3f * u)
-            canvas.drawCircle(mainX, mainY, 4.3f * u, mat.velvetBlackPaint)
-            canvas.drawCircle(mainX, mainY, 2.2f * u, mat.chromePaint)
-            canvas.drawCircle(mainX, mainY, 1.0f * u, crimsonHubPaint)
-        }
-
-        // Single solid opaque Cardinal RG sprite (subtle distance fade in deep sky)
-        val baseAlpha = (210 + (zDepthScale * 45f).toInt()).coerceIn(210, 255)
-        drawBlendedPlaneBitmap(canvas, chosenBmp, planeSpanPx, baseAlpha)
-        planeSpritePaint.alpha = 255
-
-        // Animated spinning propeller blur anchored to each camera angle's exact nose spinner (hidden in rear view)
-        if (viewKind != 4) {
-            val propX: Float
-            val propY: Float
-            val propRx: Float
-            val propRy: Float
-            when (viewKind) {
-                1 -> {
-                    propX = planeSpanPx * 0.355f
-                    propY = approxH * 0.17f
-                    propRx = 5.0f * u
-                    propRy = 11.5f * u
-                }
-                2 -> {
-                    propX = planeSpanPx * 0.31f
-                    propY = -approxH * 0.23f
-                    propRx = 4.0f * u
-                    propRy = 10.0f * u
-                }
-                3 -> {
-                    propX = 0f
-                    propY = approxH * 0.14f
-                    propRx = 12.2f * u
-                    propRy = 12.2f * u
-                }
-                5 -> {
-                    propX = planeSpanPx * 0.44f
-                    propY = -approxH * 0.15f
-                    propRx = 3.4f * u
-                    propRy = 13.0f * u
-                }
-                else -> {
-                    propX = planeSpanPx * 0.455f
-                    propY = approxH * 0.03f
-                    propRx = 3.2f * u
-                    propRy = 13.5f * u
-                }
-            }
-            val propAlpha = (95f * zDepthScale.coerceIn(0.45f, 1.15f)).toInt().coerceIn(30, 115)
-            propWhiteTipPaint.strokeWidth = (1.6f * u).coerceAtLeast(1.1f)
-            propWhiteTipPaint.alpha = 155
-            mat.drawRadialGlow(canvas, propX, propY, propRx, propRy, mat.propDiscPaint, propAlpha)
-            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, propAngleDeg, 36f, false, propWhiteTipPaint)
-            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, (propAngleDeg + 180f) % 360f, 36f, false, propWhiteTipPaint)
-        }
-
-        // Wind-shear turbulence streaks on phone shake
-        if (turbulenceIntensity > 0.16f) {
-            gustStreakPaint.strokeWidth = (1.45f * u).coerceAtLeast(1.1f)
-            gustStreakPaint.alpha = (turbulenceIntensity * 180f).toInt().coerceIn(0, 215)
-            val streakLen = (18f + turbulenceIntensity * 20f) * u
-            for (g in 0..2) {
-                val phase = ((gustClockSec * 2.8f + g * 0.34f) % 1f)
-                val gx = (26f - phase * 72f) * u
-                val gy = (-20f + g * 15f) * u + sin(gustClockSec * 12f + g * 2f) * 3.5f * u
                 gustPath.reset()
                 gustPath.moveTo(gx, gy)
                 gustPath.quadTo(gx - streakLen * 0.5f, gy - 2.6f * u, gx - streakLen, gy + 1.2f * u)
@@ -1116,12 +880,55 @@ class BiplaneEvent(
             segmentLengthDp = 4.5f
         )
 
+        // Populate true hardware-accelerated 3D Cardinal snapshot + 3D smoke trail
+        val pSnap = Scene3DBridge.planeSnapshot()
+        pSnap.visible = true
+        pSnap.screenXPx = renderPlaneX
+        pSnap.screenYPx = renderPlaneY
+        pSnap.depthNorm = ((1.92f - flightNow.wz) * 0.45f).coerceIn(-1.2f, 1.2f)
+        pSnap.scale = activeScale * zDepthScale
+        var fvx = (flightNext.wx - flightNow.wx) * 1.15f
+        var fvy = -(flightNext.wy - flightNow.wy) * 0.90f
+        var fvz = -(flightNext.wz - flightNow.wz) * 0.52f
+        val fLen = sqrt((fvx * fvx + fvy * fvy + fvz * fvz).toDouble()).toFloat()
+        if (fLen > 1e-5f) {
+            fvx /= fLen; fvy /= fLen; fvz /= fLen
+        } else {
+            fvx = flightDir.toFloat(); fvy = 0f; fvz = 0f
+        }
+        pSnap.forwardX = fvx
+        pSnap.forwardY = fvy
+        pSnap.forwardZ = fvz
+        pSnap.rollDeg = barrelRollDeg + bankRollSpring.value + turbulence.bankOffsetDeg
+        pSnap.propAngleDeg = propAngleDeg
+        pSnap.propRpmNorm = 1f
+        pSnap.gearDown = 0f
+        pSnap.alpha = 1f
+
+        for (step in 0 until MAX_PUFFS) {
+            val idx = (nextPuffIndex + step) % MAX_PUFFS
+            val age = puffAge[idx]
+            if (age >= 0f) {
+                val tAge = (age / PUFF_LIFETIME_SEC).coerceIn(0f, 1f)
+                val fade = (1f - tAge) * (1f - tAge * 0.25f)
+                val rad = (4.8f + 11.5f * tAge) * unit * puffScale[idx]
+                Scene3DBridge.addSmoke(
+                    xPx = puffX[idx],
+                    yPx = puffY[idx],
+                    depthNorm = pSnap.depthNorm - 0.1f,
+                    radiusPx = rad,
+                    alpha = (fade * 0.72f).coerceIn(0f, 1f)
+                )
+            }
+        }
+
         return true
     }
 
-    private fun hypot3D(a: Float, b: Float): Float = kotlin.math.sqrt((a * a + b * b).toDouble()).toFloat()
+    private fun hypot3D(a: Float, b: Float): Float = sqrt((a * a + b * b).toDouble()).toFloat()
 
     override fun draw(canvas: Canvas, metrics: ScreenMetrics, scale: Float) {
+        if (Scene3DBridge.glReady) return
         val d = metrics.density.coerceAtLeast(1f)
         val u = d * scale
 

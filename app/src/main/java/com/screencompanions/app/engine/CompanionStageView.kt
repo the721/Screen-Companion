@@ -10,7 +10,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.Choreographer
-import android.view.View
+import android.widget.FrameLayout
+import com.screencompanions.app.render3d.CompanionGL3DView
+import com.screencompanions.app.render3d.Scene3DBridge
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.StageCommand
 import com.screencompanions.app.model.StageCommandEnvelope
@@ -23,7 +25,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-class CompanionStageView(context: Context) : View(context), Choreographer.FrameCallback {
+class CompanionStageView(context: Context) : FrameLayout(context), Choreographer.FrameCallback {
+    private val gl3DView = CompanionGL3DView(context)
 
     private val stageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -67,6 +70,11 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
 
+        addView(
+            gl3DView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+
         observeRuntimeStreams()
     }
 
@@ -106,11 +114,13 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                 }
             }
             visibility = VISIBLE
+            gl3DView.setRenderActive(true)
             forceRestartFrameLoop()
             startWatchdog()
             tryDispatchPendingCommand()
         } else if (newState.allowGracefulExit && activeActors.values.any { !it.isOffScreenExited() }) {
             stopWatchdog()
+            gl3DView.setRenderActive(true)
             for (actor in activeActors.values) {
                 actor.beginGracefulExit(world)
             }
@@ -118,6 +128,8 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         } else {
             stopWatchdog()
             stopFrameLoop()
+            Scene3DBridge.clearAll()
+            gl3DView.setRenderActive(false)
             for (actor in activeActors.values) {
                 actor.onHiddenReset()
             }
@@ -143,6 +155,12 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
         tryDispatchPendingCommand()
 
+        Scene3DBridge.beginFrame(
+            widthPx = world.metrics.widthPx.toFloat(),
+            heightPx = world.metrics.heightPx.toFloat(),
+            density = world.metrics.density
+        )
+
         for (actor in activeActors.values) {
             actor.update(
                 dt = dt,
@@ -153,12 +171,20 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             )
         }
 
+        val has3DObjects = Scene3DBridge.commitFrame()
+        gl3DView.setRenderActive(has3DObjects)
+        if (has3DObjects) {
+            gl3DView.requestRenderFrame()
+        }
+
         invalidate()
 
         if (!currentVisibility.shouldRender && activeActors.values.all { it.isOffScreenExited() }) {
             stopWatchdog()
             stopFrameLoop()
             motionMonitor.stop()
+            Scene3DBridge.clearAll()
+            gl3DView.setRenderActive(false)
             for (actor in activeActors.values) {
                 actor.onHiddenReset()
             }
@@ -184,6 +210,8 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         stopWatchdog()
         stopFrameLoop()
         motionMonitor.stop()
+        Scene3DBridge.clearAll()
+        gl3DView.setRenderActive(false)
         super.onDetachedFromWindow()
     }
 
@@ -191,6 +219,8 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         stopWatchdog()
         stopFrameLoop()
         motionMonitor.stop()
+        Scene3DBridge.clearAll()
+        gl3DView.destroy()
         mainHandler.removeCallbacksAndMessages(null)
         stageScope.cancel()
         activeActors.clear()

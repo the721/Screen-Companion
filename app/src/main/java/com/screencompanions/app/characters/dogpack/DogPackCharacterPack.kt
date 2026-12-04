@@ -7,7 +7,9 @@ import com.screencompanions.app.engine.CharacterPack
 import com.screencompanions.app.engine.CharacterVisualController
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.StageCommand
+import com.screencompanions.app.render3d.Scene3DBridge
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -65,6 +67,17 @@ private class DogAgent(
     var desiredVx: Float = 0f
     var nextBlinkIn: Float = 2.0f + index * 0.6f
     var blinkTimer: Float = 0f
+    var yawDeg: Float = if (index % 2 == 0) 78f else -78f
+    var depthZ: Float = (index - 2.5f) * 0.14f
+    var targetDepthZ: Float = (index - 2.5f) * 0.14f
+    var smoothSleep: Float = 0f
+    var smoothBow: Float = 0f
+    var smoothDig: Float = 0f
+    var smoothPee: Float = 0f
+    var smoothRollDeg: Float = 0f
+    var smoothGaitPhase: Float = index * 0.9f
+    var smoothHeadYawDeg: Float = 0f
+    var depthTimer: Float = 1.5f + index * 0.7f
 }
 
 class DogPackVisualController : CharacterVisualController {
@@ -145,6 +158,83 @@ class DogPackVisualController : CharacterVisualController {
             val dog = agents[i]
             if (!dog.active) continue
             updateDog(dog, clampedDt, w, floorY)
+        }
+
+        syncPackTo3DScene(floorY, scale)
+    }
+
+    private fun syncPackTo3DScene(floorY: Float, scale: Float) {
+        val bedSnap = Scene3DBridge.bedSnapshot()
+        bedSnap.visible = bed.active
+        bedSnap.xPx = bed.x
+        bedSnap.groundYPx = bed.y
+        bedSnap.depthZ = -0.18f
+        bedSnap.scale = scale
+        bedSnap.yawDeg = 14f
+        bedSnap.alpha = 1f
+
+        var exposedHole: DirtHoleProp? = null
+        for (h in holes) {
+            if (h.active && h.hasBone && h.boneRemaining > 0.05f) {
+                exposedHole = h
+                break
+            }
+        }
+        if (exposedHole != null) {
+            bedSnap.boneVisible = true
+            bedSnap.boneXPx = exposedHole.x
+            bedSnap.boneYPx = exposedHole.y
+            bedSnap.boneDepthZ = -0.05f
+            bedSnap.boneScale = scale * exposedHole.boneRemaining.coerceIn(0.4f, 1.1f)
+            bedSnap.boneYawDeg = -28f
+            bedSnap.bonePitchDeg = 8f
+            bedSnap.alpha = bedSnap.alpha
+        } else {
+            bedSnap.boneVisible = false
+        }
+
+        val unit = lastBaseUnit.coerceAtLeast(1f)
+        for (i in agents.indices) {
+            val dog = agents[i]
+            if (!dog.active) continue
+            val slot = Scene3DBridge.acquireDogSlot() ?: break
+            slot.visible = true
+            slot.breedId = dog.breed.ordinal
+            slot.actionId = dog.render.action.ordinal
+            slot.xPx = dog.render.x
+            slot.groundYPx = floorY
+            slot.liftYPx = (floorY - dog.render.y).coerceAtLeast(0f)
+            slot.depthZ = dog.depthZ
+            slot.scale = scale
+            slot.yawDeg = dog.yawDeg
+            slot.pitchDeg = dog.render.bodyPitchDeg
+            slot.rollDeg = dog.smoothRollDeg
+            slot.gaitPhase = dog.smoothGaitPhase
+            slot.gaitSpeed = (abs(dog.render.smoothVx) / (unit * 3.8f)).coerceIn(0f, 1.35f)
+            slot.sleepFactor = dog.smoothSleep
+            slot.sitFactor = 0f
+            slot.playBowFactor = dog.smoothBow
+            slot.digFactor = dog.smoothDig
+            slot.peeLiftFactor = dog.smoothPee
+            slot.scratchFactor = 0f
+            slot.tailWagPhase = dog.render.tailPhase
+            slot.tailWagAmp = when (dog.render.action) {
+                DogAction.PLAY_BOW, DogAction.RUN, DogAction.JUMP -> 1.25f
+                DogAction.SLEEP -> 0.15f
+                else -> 0.65f
+            }
+            slot.headYawDeg = dog.smoothHeadYawDeg
+            slot.headPitchDeg = dog.render.headPitchDeg
+            slot.headTiltDeg = when (dog.render.action) {
+                DogAction.IDLE, DogAction.CHEW_BONE -> sin(dog.render.breathPhase * 0.45f) * 9f
+                else -> 0f
+            }
+            slot.mouthOpen = dog.render.jawOpen
+            slot.hasBoneInMouth = dog.render.hasBoneInMouth
+            slot.blinkFactor = dog.render.blinkAmount
+            slot.earPerk = if (dog.render.action == DogAction.PLAY_BOW || dog.render.action == DogAction.JUMP) 0.9f else 0.55f
+            slot.breathPhase = dog.render.breathPhase
+            slot.alpha = 1f
         }
     }
 
@@ -439,6 +529,55 @@ class DogPackVisualController : CharacterVisualController {
         }
         dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * (1f - exp(-12f * dt)).coerceIn(0f, 1f)
         dog.render.landSquash *= exp(-12f * dt)
+
+        // Smooth 3D depth roaming + continuous 360° yaw & skeletal blend parameters
+        dog.depthTimer -= dt
+        if (dog.depthTimer <= 0f) {
+            dog.depthTimer = 2.6f + Random.nextFloat() * 3.2f
+            dog.targetDepthZ = when (dog.mission) {
+                DogMission.SLEEP_ON_BED -> -0.18f
+                DogMission.WATCH_DIG -> 0.15f
+                else -> (Random.nextFloat() * 0.76f) - 0.38f
+            }
+        }
+        val prevDepth = dog.depthZ
+        dog.depthZ += (dog.targetDepthZ - dog.depthZ) * (1f - exp(-1.8f * dt)).coerceIn(0f, 1f)
+        val vzProxy = (dog.depthZ - prevDepth) / dt.coerceAtLeast(0.008f)
+
+        val unit = lastBaseUnit.coerceAtLeast(1f)
+        val speedNorm = abs(dog.render.smoothVx) / unit
+        val targetYaw = if (speedNorm > 0.35f) {
+            // Bias slightly toward viewer (+Z) when nearly lateral so features stay engaging in 3D
+            Math.toDegrees(atan2(dog.render.smoothVx.toDouble(), (vzProxy * 95f + unit * 0.72f).toDouble())).toFloat()
+        } else {
+            val baseYaw = if (dog.render.facing >= 0f) 56f else -56f
+            baseYaw + sin(dog.render.breathPhase * 0.38f + dog.index) * 14f
+        }
+        var yawDiff = ((targetYaw - dog.yawDeg + 540f) % 360f) - 180f
+        dog.yawDeg += yawDiff * (1f - exp(-7.5f * dt)).coerceIn(0f, 1f)
+
+        val poseAlpha = (1f - exp(-7.2f * dt)).coerceIn(0f, 1f)
+        dog.smoothSleep += ((if (dog.render.action == DogAction.SLEEP) 1f else 0f) - dog.smoothSleep) * poseAlpha
+        dog.smoothBow += ((if (dog.render.action == DogAction.PLAY_BOW) 1f else 0f) - dog.smoothBow) * poseAlpha
+        dog.smoothDig += ((if (dog.render.action == DogAction.DIG) 1f else 0f) - dog.smoothDig) * poseAlpha
+        dog.smoothPee += ((if (dog.render.action == DogAction.PEE) 1f else 0f) - dog.smoothPee) * poseAlpha
+
+        val targetRoll = if (speedNorm > 1.2f) (yawDiff * 0.14f).coerceIn(-12f, 12f) else 0f
+        dog.smoothRollDeg += (targetRoll - dog.smoothRollDeg) * (1f - exp(-6f * dt)).coerceIn(0f, 1f)
+
+        val gaitRate = when (dog.render.action) {
+            DogAction.DIG -> 12f
+            DogAction.PLAY_BOW -> 4.5f
+            else -> max(0.8f, speedNorm * 3.1f)
+        }
+        dog.smoothGaitPhase += dt * gaitRate
+
+        val targetHeadYaw = when (dog.render.action) {
+            DogAction.IDLE, DogAction.CHEW_BONE -> sin(dog.render.breathPhase * 0.55f + dog.index) * 22f
+            DogAction.RUN -> (yawDiff * 0.35f).coerceIn(-24f, 24f)
+            else -> 0f
+        }
+        dog.smoothHeadYawDeg += (targetHeadYaw - dog.smoothHeadYawDeg) * (1f - exp(-6.5f * dt)).coerceIn(0f, 1f)
     }
 
     private fun steerDog(dog: DogAgent, dir: Float, speed: Float, action: DogAction) {
