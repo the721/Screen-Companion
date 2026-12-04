@@ -543,7 +543,7 @@ class RealisticDogRenderer {
                 zzzPaint.color = Color.argb(a, 240, 246, 255)
                 canvas.save()
                 canvas.translate(approxW * 0.26f + baseUnit * t * 0.2f, -targetH * 0.72f - baseUnit * (0.18f + t * 0.55f))
-                canvas.scale(if (safeFacing >= 0f) 1f else -1f, 1f)
+                canvas.scale(faceSign, 1f)
                 canvas.drawText("z", 0f, 0f, zzzPaint)
                 canvas.restore()
             }
