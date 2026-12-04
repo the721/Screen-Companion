@@ -82,6 +82,7 @@ enum class MajorSceneType {
     RED_BIPLANE,
     RED_CONVERTIBLE,
     PLANE_BUILDER_STORY,
+    RUNWAY_FLIGHT,
     ICON_VILLAGE_STORY,
     WINTER_ICE_CLIMB,
     WILDERNESS_MOUNTAIN,
@@ -101,6 +102,7 @@ sealed interface StageCommand {
     data class TriggerBiplane(override val requireHomeScreen: Boolean = true) : StageCommand
     data class TriggerConvertible(override val requireHomeScreen: Boolean = true) : StageCommand
     data class TriggerPlaneStory(override val requireHomeScreen: Boolean = true) : StageCommand
+    data class TriggerRunwayFlight(override val requireHomeScreen: Boolean = true) : StageCommand
     data class TriggerIconVillageStory(override val requireHomeScreen: Boolean = true) : StageCommand
     data class TriggerWinterIceClimb(override val requireHomeScreen: Boolean = true) : StageCommand
     data class TriggerWildernessMountain(override val requireHomeScreen: Boolean = true) : StageCommand

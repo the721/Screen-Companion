@@ -20,6 +20,7 @@ enum class CompanionState {
     SPECIAL_EVENT,
     CONVERTIBLE_EVENT,
     PLANE_STORY_EVENT,
+    RUNWAY_FLIGHT_EVENT,
     CAMPFIRE_STORY_EVENT,
     ICON_VILLAGE_STORY_EVENT,
     WINTER_ICE_CLIMB_EVENT,
@@ -124,6 +125,9 @@ interface CharacterVisualController {
         get() = null
 
     val planeStoryEvent: SpecialEventController?
+        get() = null
+
+    val runwayFlightEvent: SpecialEventController?
         get() = null
 
     val campfireStoryEvent: SpecialEventController?

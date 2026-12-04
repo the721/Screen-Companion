@@ -286,7 +286,8 @@ class IllustratedBiplaneRenderer(
         gustClockSec: Float = 0f,
         gearExtended: Float = 0f,
         yaw3DDeg: Float = 0f,
-        barrelRollDeg: Float = 0f
+        barrelRollDeg: Float = 0f,
+        propSpinFraction: Float = 1f
     ) {
         ensurePlaneSpritesLoaded()
         val mat = rig.materials
@@ -309,6 +310,7 @@ class IllustratedBiplaneRenderer(
                 turbulenceIntensity = turbulenceIntensity,
                 gustClockSec = gustClockSec,
                 propAngleDeg = propAngleDeg,
+                propSpinFraction = propSpinFraction,
                 u = u
             )
             return
@@ -622,6 +624,7 @@ class IllustratedBiplaneRenderer(
         turbulenceIntensity: Float,
         gustClockSec: Float,
         propAngleDeg: Float,
+        propSpinFraction: Float,
         u: Float
     ) {
         val mat = rig.materials
@@ -661,23 +664,28 @@ class IllustratedBiplaneRenderer(
         drawBlendedPlaneBitmap(canvas, sideBmp, planeSpanPx, baseAlpha)
         planeSpritePaint.alpha = 255
 
-        // Single animated spinning propeller anchored right behind the red nose spinner
+        // Single propeller anchored right behind the red nose spinner (blur disc fades in only when engine spins)
         val propX = planeSpanPx * 0.452f
         val propY = approxH * 0.094f
         val propRx = 2.8f * u
         val propRy = approxH * 0.32f
-        val propAlpha = (110f * zDepthScale.coerceIn(0.6f, 1.15f)).toInt().coerceIn(45, 125)
-        mat.drawRadialGlow(canvas, propX, propY, propRx, propRy, mat.propDiscPaint, propAlpha)
+        val spin = propSpinFraction.coerceIn(0f, 1f)
+        if (spin > 0.06f) {
+            val propAlpha = (110f * spin * zDepthScale.coerceIn(0.6f, 1.15f)).toInt().coerceIn(0, 125)
+            mat.drawRadialGlow(canvas, propX, propY, propRx, propRy, mat.propDiscPaint, propAlpha)
+        }
 
         val bladeSpin = sin(Rig3DMath.degToRad(propAngleDeg))
         val tipY = propRy * bladeSpin
         gearStrutPaint.strokeWidth = (2.1f * u).coerceAtLeast(1.4f)
         canvas.drawLine(propX, propY - tipY, propX, propY + tipY, gearStrutPaint)
 
-        propWhiteTipPaint.strokeWidth = (2.0f * u).coerceAtLeast(1.3f)
-        propWhiteTipPaint.alpha = 185
-        canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, propAngleDeg, 32f, false, propWhiteTipPaint)
-        canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, (propAngleDeg + 180f) % 360f, 32f, false, propWhiteTipPaint)
+        if (spin > 0.06f) {
+            propWhiteTipPaint.strokeWidth = (2.0f * u).coerceAtLeast(1.3f)
+            propWhiteTipPaint.alpha = (185f * spin).toInt().coerceIn(0, 215)
+            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, propAngleDeg, 32f, false, propWhiteTipPaint)
+            canvas.drawArc(propX - propRx, propY - propRy, propX + propRx, propY + propRy, (propAngleDeg + 180f) % 360f, 32f, false, propWhiteTipPaint)
+        }
 
         // Wind-shear turbulence streaks on phone shake
         if (turbulenceIntensity > 0.16f) {

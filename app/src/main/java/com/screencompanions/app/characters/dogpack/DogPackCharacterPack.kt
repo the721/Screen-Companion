@@ -1,12 +1,14 @@
 package com.screencompanions.app.characters.dogpack
 
 import android.graphics.Canvas
+import android.graphics.RectF
 import com.screencompanions.app.engine.ActorSnapshot
 import com.screencompanions.app.engine.CharacterManifest
 import com.screencompanions.app.engine.CharacterPack
 import com.screencompanions.app.engine.CharacterVisualController
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.StageCommand
+import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -85,10 +87,15 @@ class DogPackVisualController : CharacterVisualController {
     private var rosterTimer = 0f
     private var allPackShowcaseTimer = 0f
     private var bedCooldown = 5f
-    private var lastBaseUnit = 42f
+    private var lastBaseUnit = 39f
     private var lastFloorY = 1800f
     private var lastScreenW = 1080f
+    private var lastScreenH = 2340f
+    private var lastDensity = 2.75f
+    private var summonPairOffset = 0
     private val foregroundDrawOrder = IntArray(6) { it }
+    private val bedRectScratch = RectF()
+    private val iconRectScratch = RectF()
 
     override fun onHiddenReset() {
         initialized = false
@@ -126,12 +133,15 @@ class DogPackVisualController : CharacterVisualController {
         scale: Float
     ) {
         val w = metrics.widthPx.toFloat().coerceAtLeast(360f)
+        val h = metrics.heightPx.toFloat().coerceAtLeast(700f)
         val floorY = metrics.floorY.toFloat().coerceAtLeast(metrics.heightPx * 0.72f)
         val d = metrics.density.coerceAtLeast(1f)
         lastFloorY = floorY
         lastScreenW = w
-        // Scaled properly by display density (2x+ larger than prior pixel-clamped baseline)
-        lastBaseUnit = (52f * d * scale).coerceIn(32f * d, 145f * d)
+        lastScreenH = h
+        lastDensity = d
+        // Resized so prior 75% is the new 100% default scale
+        lastBaseUnit = (39f * d * scale).coerceIn(24f * d, 109f * d)
 
         if (!initialized) {
             initializePack(w, floorY)
@@ -211,8 +221,8 @@ class DogPackVisualController : CharacterVisualController {
     }
 
     private fun initializePack(w: Float, floorY: Float) {
-        // Start with any combination from 1 to 4 dogs (dynamic roster adds/removes freely up to 6)
-        val initialCount = Random.nextInt(1, 5)
+        // Strict maximum of 2 dogs active on screen at once
+        val initialCount = Random.nextInt(1, 3)
         var activated = 0
         val startOffset = Random.nextInt(agents.size)
         for (k in agents.indices) {
@@ -227,30 +237,43 @@ class DogPackVisualController : CharacterVisualController {
 
     private fun summonAllSixDogs(metrics: ScreenMetrics) {
         val w = metrics.widthPx.toFloat().coerceAtLeast(360f)
+        val h = metrics.heightPx.toFloat().coerceAtLeast(700f)
         val floorY = metrics.floorY.toFloat().coerceAtLeast(metrics.heightPx * 0.72f)
+        lastScreenW = w
+        lastScreenH = h
+        lastDensity = metrics.density.coerceAtLeast(1f)
         initialized = true
         allPackShowcaseTimer = 24f
 
-        for (i in agents.indices) {
-            val dog = agents[i]
-            if (!dog.active || dog.mission == DogMission.LEAVE_SCREEN) {
-                spawnDogAtEdge(dog, w, floorY, side = if (i % 2 == 0) -1f else 1f)
-            }
-            dog.render.y = floorY
-            dog.onGround = true
-            // Give distinct fun showcase roles immediately
-            when (dog.breed) {
-                DogBreed.BLACK_GREAT_DANE -> {
-                    if (!bed.active) {
-                        assignFetchBedMission(dog, w)
-                    } else {
-                        assignRoamMission(dog, w, runFast = true)
-                    }
-                }
-                DogBreed.SMOOTH_CHOW -> assignChowMarkMission(dog, w)
-                DogBreed.BLACK_PIT_LAB -> assignDigMission(dog, w, floorY)
-                else -> assignRoamMission(dog, w, runFast = true)
-            }
+        // Reset all dogs so never more than 2 are active at once, rotating pairs across all 6 breeds
+        for (a in agents) {
+            a.active = false
+            a.render.inBed = false
+            a.render.bedPulling = false
+        }
+
+        val idxA = (summonPairOffset * 2) % agents.size
+        val idxB = (idxA + 1) % agents.size
+        summonPairOffset = (summonPairOffset + 1) % 3
+
+        val dogA = agents[idxA]
+        val dogB = agents[idxB]
+        spawnDogAtEdge(dogA, w, floorY, side = -1f)
+        spawnDogAtEdge(dogB, w, floorY, side = 1f)
+        dogA.render.y = floorY
+        dogB.render.y = floorY
+        dogA.onGround = true
+        dogB.onGround = true
+
+        if (!bed.active) {
+            assignFetchBedMission(dogA, w, h, floorY)
+        } else {
+            assignDigMission(dogA, w, floorY)
+        }
+        if (dogB.breed == DogBreed.SMOOTH_CHOW) {
+            assignChowMarkMission(dogB, w)
+        } else {
+            assignRoamMission(dogB, w, runFast = true)
         }
     }
 
@@ -289,7 +312,7 @@ class DogPackVisualController : CharacterVisualController {
     private fun managePackRoster(dt: Float, w: Float, floorY: Float) {
         rosterTimer -= dt
         if (rosterTimer > 0f) return
-        rosterTimer = 5.5f + Random.nextFloat() * 5.0f
+        rosterTimer = 6.5f + Random.nextFloat() * 5.0f
 
         if (allPackShowcaseTimer > 0f) return
 
@@ -297,17 +320,14 @@ class DogPackVisualController : CharacterVisualController {
         for (a in agents) if (a.active) activeCount++
 
         val roll = Random.nextFloat()
-        if (activeCount < 1 || (activeCount < 6 && roll < 0.64f)) {
-            // Invite 1..2 off-screen dogs to join whoever is already playing
-            val inviteCount = if (activeCount <= 4 && Random.nextFloat() < 0.35f) 2 else 1
-            for (c in 0 until inviteCount) {
-                val offIdx = pickRandomOffscreenIndex()
-                if (offIdx >= 0) {
-                    spawnDogAtEdge(agents[offIdx], w, floorY, side = if (Random.nextBoolean()) -1f else 1f)
-                }
+        if (activeCount < 1 || (activeCount < MAX_CONCURRENT_DOGS && roll < 0.58f)) {
+            // Keep at most MAX_CONCURRENT_DOGS (2) active on screen at any time
+            val offIdx = pickRandomOffscreenIndex()
+            if (offIdx >= 0) {
+                spawnDogAtEdge(agents[offIdx], w, floorY, side = if (Random.nextBoolean()) -1f else 1f)
             }
-        } else if (activeCount > 1 && roll > 0.72f) {
-            // Let a roaming dog casually stroll off-screen so 1..6 combinations vary naturally
+        } else if (activeCount >= MAX_CONCURRENT_DOGS && roll > 0.68f) {
+            // Let one dog stroll off-screen so different pairs from the 6 breeds take turns
             for (i in agents.indices) {
                 val d = agents[(i + Random.nextInt(6)) % 6]
                 if (d.active && (d.mission == DogMission.ROAM || d.mission == DogMission.PLAY_WRESTLE) && d.onGround) {
@@ -331,9 +351,9 @@ class DogPackVisualController : CharacterVisualController {
     }
 
     private fun updateProps(dt: Float, w: Float, floorY: Float) {
-        // Bed ground sync
-        if (bed.active) {
-            bed.y = floorY
+        // Keep bed cleanly anchored at its open-space target once positioned
+        if (bed.active && bed.inPosition) {
+            bed.y = bed.targetY
         }
 
         // Update dirt clods
@@ -398,7 +418,10 @@ class DogPackVisualController : CharacterVisualController {
             dog.render.blinkAmount = 0f
         }
 
-        // Vertical jump physics
+        // Vertical jump physics (allow elevated open-screen bed dragging/settling/sleeping)
+        val inElevatedBedState = dog.mission == DogMission.DRAG_BED_IN ||
+            dog.mission == DogMission.BED_SETTLE ||
+            dog.mission == DogMission.SLEEP_ON_BED
         if (!dog.onGround) {
             val grav = lastBaseUnit * 24f
             dog.vy += grav * dt
@@ -411,7 +434,7 @@ class DogPackVisualController : CharacterVisualController {
                 dog.render.bodyPitchDeg = 0f
                 dog.render.landSquash = 1f
             }
-        } else {
+        } else if (!inElevatedBedState) {
             dog.render.y = floorY
             dog.render.bodyPitchDeg = 0f
         }
@@ -508,6 +531,38 @@ class DogPackVisualController : CharacterVisualController {
         }
         dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * (1f - exp(-12f * dt)).coerceIn(0f, 1f)
         dog.render.landSquash *= exp(-12f * dt)
+
+        // Drive continuous 60-frame sprite atlas animation index
+        dog.render.atlasFrameIdx = when {
+            dog.render.turnProgress < 0.999f -> {
+                32 + (dog.render.turnProgress.coerceIn(0f, 1f) * 11.99f).toInt().coerceIn(0, 11)
+            }
+            dog.render.action == DogAction.SLEEP -> {
+                val u = (((dog.render.sleepBreathPhase / 6.283185f) % 1f) + 1f) % 1f
+                52 + (u * 8f).toInt().coerceIn(0, 7)
+            }
+            dog.render.bedPulling || dog.render.action == DogAction.PLAY_BOW ||
+                dog.render.action == DogAction.DIG || dog.render.action == DogAction.CHEW_BONE -> {
+                val phaseSrc = when {
+                    dog.render.bedPulling -> dog.render.bedPullPhase
+                    dog.render.action == DogAction.DIG -> (dog.render.digPhase / 6.283185f)
+                    dog.render.action == DogAction.CHEW_BONE -> (dog.render.chewPhase / 6.283185f)
+                    else -> (dog.render.tailPhase / 6.283185f)
+                }
+                val u = ((phaseSrc % 1f) + 1f) % 1f
+                44 + (u * 8f).toInt().coerceIn(0, 7)
+            }
+            dog.render.action == DogAction.RUN || dog.render.action == DogAction.JUMP -> {
+                val u = (((dog.render.stridePhase / 6.283185f) % 1f) + 1f) % 1f
+                16 + (u * 16f).toInt().coerceIn(0, 15)
+            }
+            dog.render.currentPoseIdx == 1 || dog.render.action == DogAction.WALK ||
+                (dog.render.action == DogAction.DRAG_BED && absVx > lastBaseUnit * 0.2f) -> {
+                val u = (((dog.render.stridePhase / 6.283185f) % 1f) + 1f) % 1f
+                (u * 16f).toInt().coerceIn(0, 15)
+            }
+            else -> 4
+        }
     }
 
     private fun setDogFacing(dog: DogAgent, newFacing: Float, force: Boolean = false) {
@@ -764,6 +819,69 @@ class DogPackVisualController : CharacterVisualController {
         val _unusedDt = dt
     }
 
+    private fun findOpenBedLocation(w: Float, h: Float, floorY: Float, d: Float) {
+        val drawW = lastBaseUnit * 2.75f
+        val drawH = drawW * 0.622f
+        val topNotifBar = max(h * 0.14f, 96f * d)
+        val bottomUiTop = min(floorY - 125f * d, h * 0.78f)
+
+        val minX = max(drawW * 0.56f, w * 0.14f)
+        val maxX = max(minX + 12f, min(w - drawW * 0.56f, w * 0.86f))
+        val minY = topNotifBar + drawH * 0.94f
+        val maxY = max(minY + 12f, bottomUiTop - drawH * 0.08f)
+
+        val ledges = CompanionRuntimeBus.detectedLedges.value
+        var bestX = (minX + maxX) * 0.5f
+        var bestY = minY + (maxY - minY) * 0.45f
+        var minOverlapArea = Float.MAX_VALUE
+
+        val cols = 7
+        val rows = 6
+        for (r in 0..rows) {
+            val ry = minY + (maxY - minY) * (r.toFloat() / rows)
+            for (c in 0..cols) {
+                val cx = minX + (maxX - minX) * (c.toFloat() / cols)
+                val jx = (cx + (Random.nextFloat() - 0.5f) * (maxX - minX) * 0.10f).coerceIn(minX, maxX)
+                val jy = (ry + (Random.nextFloat() - 0.5f) * (maxY - minY) * 0.10f).coerceIn(minY, maxY)
+                bedRectScratch.set(
+                    jx - drawW * 0.52f,
+                    jy - drawH * 0.94f,
+                    jx + drawW * 0.52f,
+                    jy + drawH * 0.08f
+                )
+                var overlapArea = 0f
+                for (i in ledges.indices) {
+                    val b = ledges[i].bounds
+                    iconRectScratch.set(
+                        b.left - 8f * d,
+                        b.top - 8f * d,
+                        b.right + 8f * d,
+                        b.bottom + 26f * d
+                    )
+                    val ix0 = max(bedRectScratch.left, iconRectScratch.left)
+                    val iy0 = max(bedRectScratch.top, iconRectScratch.top)
+                    val ix1 = min(bedRectScratch.right, iconRectScratch.right)
+                    val iy1 = min(bedRectScratch.bottom, iconRectScratch.bottom)
+                    if (ix1 > ix0 && iy1 > iy0) {
+                        overlapArea += (ix1 - ix0) * (iy1 - iy0)
+                    }
+                }
+                if (overlapArea <= 0.5f) {
+                    bed.targetX = jx
+                    bed.targetY = jy
+                    return
+                }
+                if (overlapArea < minOverlapArea) {
+                    minOverlapArea = overlapArea
+                    bestX = jx
+                    bestY = jy
+                }
+            }
+        }
+        bed.targetX = bestX
+        bed.targetY = bestY
+    }
+
     private fun updateFetchBedExit(dog: DogAgent, dt: Float, w: Float) {
         val edgeX = if (dog.entrySide < 0f) -lastBaseUnit * 2.4f else w + lastBaseUnit * 2.4f
         val dist = edgeX - dog.render.x
@@ -773,9 +891,11 @@ class DogPackVisualController : CharacterVisualController {
         if (abs(dist) < lastBaseUnit * 0.45f) {
             bed.active = true
             bed.inPosition = false
-            bed.targetX = w * (0.30f + Random.nextFloat() * 0.40f)
+            findOpenBedLocation(w, lastScreenH, lastFloorY, lastDensity)
             val moveDir = if (bed.targetX >= edgeX) 1f else -1f
             bed.x = edgeX - moveDir * lastBaseUnit * 0.9f
+            bed.y = bed.targetY
+            dog.render.y = bed.y
             dog.mission = DogMission.DRAG_BED_IN
             // Back onto screen facing TOWARD the bed with jaws gripping its near rim!
             setDogFacing(dog, -moveDir, force = true)
@@ -797,7 +917,7 @@ class DogPackVisualController : CharacterVisualController {
         val p = dog.render.bedPullPhase
 
         // Rhythmic heave-pull tug (0.0..0.58 pull hard with floor dust puffs, 0.58..1.0 regrip pause)
-        val basePullSpeed = lastBaseUnit * 2.25f
+        val basePullSpeed = lastBaseUnit * 2.35f
         val pullPulse = if (p < 0.58f) {
             val heaveU = p / 0.58f
             0.35f + 1.35f * sin(heaveU * 3.1415927f)
@@ -805,14 +925,15 @@ class DogPackVisualController : CharacterVisualController {
             0.08f
         }
 
-        // Keep dog facing TOWARD bed bolster while backing into center of screen
+        // Keep dog facing TOWARD bed bolster while backing toward open wallpaper spot
         setDogFacing(dog, -moveDir, force = true)
         dog.desiredVx = moveDir * basePullSpeed * pullPulse
         dog.render.action = DogAction.DRAG_BED
         dog.render.bedPulling = true
 
         bed.x += moveDir * basePullSpeed * pullPulse * dt
-        bed.y = floorY
+        bed.y = bed.targetY
+        dog.render.y = bed.y
         // Anchor dog's jaws cleanly onto the front-facing bolster rim edge of prop_dog_bed.png
         val gripOffsetX = moveDir * lastBaseUnit * 1.56f
         dog.render.x = bed.x + gripOffsetX
@@ -820,12 +941,13 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.jawOpen = 0.24f
 
         if (p < 0.52f && Random.nextFloat() < 0.14f) {
-            spawnClod(dog.render.x + moveDir * lastBaseUnit * 0.25f, floorY, moveDir)
+            spawnClod(dog.render.x + moveDir * lastBaseUnit * 0.25f, bed.y, moveDir)
         }
 
         if (abs(dist) < lastBaseUnit * 0.25f || dog.missionTimer <= 0f) {
             bed.inPosition = true
             bed.x = bed.targetX
+            bed.y = bed.targetY
             dog.render.bedPulling = false
             dog.render.headPitchDeg = 0f
             dog.render.jawOpen = 0f
@@ -835,11 +957,14 @@ class DogPackVisualController : CharacterVisualController {
             dog.bedNestleFlipMask = 0
             dog.render.bedSettlePhase = 0f
         }
+        val _unusedFloor = floorY
     }
 
     private fun updateBedSettle(dog: DogAgent, dt: Float, floorY: Float) {
         if (!bed.active || !bed.inPosition) {
             dog.render.inBed = false
+            dog.onGround = false
+            dog.vy = -lastBaseUnit * 2.5f
             assignRoamMission(dog, lastScreenW, runFast = false)
             return
         }
@@ -847,7 +972,8 @@ class DogPackVisualController : CharacterVisualController {
         val u = (elapsed / dog.bedSettleDuration.coerceAtLeast(0.5f)).coerceIn(0f, 1f)
         val targetCenterX = bed.x + (if (dog.breed.heightScale >= 1.15f) 0f else (dog.index % 2 - 0.5f) * lastBaseUnit * 0.36f)
         dog.render.bedReferenceX = bed.x
-        bed.y = floorY
+        bed.y = bed.targetY
+        dog.render.y += (bed.y - dog.render.y) * (1f - exp(-7f * dt))
 
         when {
             u < 0.38f -> {
@@ -880,6 +1006,7 @@ class DogPackVisualController : CharacterVisualController {
             else -> {
                 dog.desiredVx = 0f
                 dog.render.x = targetCenterX
+                dog.render.y = bed.y
                 dog.render.inBed = true
                 dog.render.bedSettlePhase = 0.45f + ((u - 0.76f) / 0.24f) * 0.55f
                 dog.render.action = DogAction.SLEEP
@@ -890,17 +1017,21 @@ class DogPackVisualController : CharacterVisualController {
             dog.render.inBed = true
             dog.render.bedSettlePhase = 1f
             dog.render.x = targetCenterX
+            dog.render.y = bed.y
             dog.desiredVx = 0f
             dog.render.smoothVx = 0f
             dog.render.action = DogAction.SLEEP
             dog.mission = DogMission.SLEEP_ON_BED
             dog.missionTimer = 11f + Random.nextFloat() * 8f
         }
+        val _unusedFloor = floorY
     }
 
     private fun updateSleepOnBed(dog: DogAgent, dt: Float, w: Float) {
         if (!bed.active || !bed.inPosition) {
             dog.render.inBed = false
+            dog.onGround = false
+            dog.vy = -lastBaseUnit * 2.5f
             assignRoamMission(dog, w, runFast = false)
             return
         }
@@ -911,9 +1042,11 @@ class DogPackVisualController : CharacterVisualController {
         }
         val targetSleepX = bed.x + sleepOffset
         val dist = targetSleepX - dog.render.x
-        if (!dog.render.inBed && abs(dist) > lastBaseUnit * 0.32f) {
-            val dir = if (dist > 0f) 1f else -1f
+        val distY = bed.y - dog.render.y
+        if (!dog.render.inBed && (abs(dist) > lastBaseUnit * 0.32f || abs(distY) > lastBaseUnit * 0.25f)) {
+            val dir = if (dist >= 0f) 1f else -1f
             steerDog(dog, dir, lastBaseUnit * 2.2f, DogAction.WALK)
+            dog.render.y += distY * (1f - exp(-5f * dt))
             return
         }
         if (!dog.render.inBed) {
@@ -925,6 +1058,7 @@ class DogPackVisualController : CharacterVisualController {
             return
         }
         dog.render.x = targetSleepX
+        dog.render.y = bed.y
         dog.render.bedReferenceX = bed.x
         dog.render.inBed = true
         dog.render.bedSettlePhase = 1f
@@ -933,6 +1067,8 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.zzzPhase = (dog.render.zzzPhase + dt * 0.42f) % 1f
         if (dog.missionTimer <= 0f) {
             dog.render.inBed = false
+            dog.onGround = false
+            dog.vy = -lastBaseUnit * 3.0f
             bedCooldown = 14f
             assignRoamMission(dog, w, runFast = false)
         }
@@ -1056,7 +1192,7 @@ class DogPackVisualController : CharacterVisualController {
 
         // Drag dog bed if none exists & cooldown ready
         if (!bed.active && bedCooldown <= 0f && r < 0.22f) {
-            assignFetchBedMission(dog, w)
+            assignFetchBedMission(dog, w, lastScreenH, floorY)
             return
         }
 
@@ -1113,7 +1249,9 @@ class DogPackVisualController : CharacterVisualController {
         dog.missionTimer = if (runFast) 2.8f else 3.2f + Random.nextFloat() * 3.5f
     }
 
-    private fun assignFetchBedMission(dog: DogAgent, w: Float) {
+    private fun assignFetchBedMission(dog: DogAgent, w: Float, h: Float, floorY: Float) {
+        lastScreenH = h
+        lastFloorY = floorY
         dog.entrySide = if (dog.render.x < w * 0.5f) -1f else 1f
         dog.mission = DogMission.FETCH_BED_EXIT
         dog.missionTimer = 8f
@@ -1213,5 +1351,9 @@ class DogPackVisualController : CharacterVisualController {
                 return
             }
         }
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_DOGS = 2
     }
 }

@@ -51,6 +51,7 @@ class DogBedProp {
     var x: Float = -200f
     var y: Float = 0f
     var targetX: Float = 0f
+    var targetY: Float = 0f
     var active: Boolean = false
     var inPosition: Boolean = false
 }
@@ -127,6 +128,7 @@ class DogRenderState {
     var bedPulling: Boolean = false
     var bedPullPhase: Float = 0f
     var bedSettlePhase: Float = 1f
+    var atlasFrameIdx: Int = 4
 }
 
 /**
@@ -164,7 +166,7 @@ class RealisticDogRenderer {
     private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val srcRect = Rect()
     private val dstRect = RectF()
-    private val dogBitmaps = Array(6) { arrayOfNulls<Bitmap>(5) }
+    private val dogAtlases = arrayOfNulls<Bitmap>(6)
     private var bedBitmap: Bitmap? = null
     private var bedFrontBitmap: Bitmap? = null
     private var boneBitmap: Bitmap? = null
@@ -175,18 +177,16 @@ class RealisticDogRenderer {
         val ctx = CompanionRuntimeBus.appContext ?: return
         spritesAttempted = true
         val res = ctx.resources
-        val ids = arrayOf(
-            intArrayOf(R.drawable.dog_grey_dane_idle, R.drawable.dog_grey_dane_run1, R.drawable.dog_grey_dane_run2, R.drawable.dog_grey_dane_play, R.drawable.dog_grey_dane_sleep),
-            intArrayOf(R.drawable.dog_black_dane_idle, R.drawable.dog_black_dane_run1, R.drawable.dog_black_dane_run2, R.drawable.dog_black_dane_play, R.drawable.dog_black_dane_sleep),
-            intArrayOf(R.drawable.dog_kangal_idle, R.drawable.dog_kangal_run1, R.drawable.dog_kangal_run2, R.drawable.dog_kangal_play, R.drawable.dog_kangal_sleep),
-            intArrayOf(R.drawable.dog_pit_lab_idle, R.drawable.dog_pit_lab_run1, R.drawable.dog_pit_lab_run2, R.drawable.dog_pit_lab_play, R.drawable.dog_pit_lab_sleep),
-            intArrayOf(R.drawable.dog_border_collie_idle, R.drawable.dog_border_collie_run1, R.drawable.dog_border_collie_run2, R.drawable.dog_border_collie_play, R.drawable.dog_border_collie_sleep),
-            intArrayOf(R.drawable.dog_chow_idle, R.drawable.dog_chow_run1, R.drawable.dog_chow_run2, R.drawable.dog_chow_play, R.drawable.dog_chow_sleep)
+        val atlasIds = intArrayOf(
+            R.drawable.dog_grey_dane_atlas,
+            R.drawable.dog_black_dane_atlas,
+            R.drawable.dog_kangal_atlas,
+            R.drawable.dog_pit_lab_atlas,
+            R.drawable.dog_border_collie_atlas,
+            R.drawable.dog_chow_atlas
         )
         for (b in 0 until 6) {
-            for (p in 0 until 5) {
-                dogBitmaps[b][p] = try { BitmapFactory.decodeResource(res, ids[b][p]) } catch (_: Throwable) { null }
-            }
+            dogAtlases[b] = try { BitmapFactory.decodeResource(res, atlasIds[b]) } catch (_: Throwable) { null }
         }
         bedBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bed) } catch (_: Throwable) { null }
         bedFrontBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bed_front) } catch (_: Throwable) { null }
@@ -365,7 +365,7 @@ class RealisticDogRenderer {
 
         // Ground shadow projected under dog (nestled on bed cushion when inside bed)
         val shadowCenterY = if (dog.inBed) {
-            dog.groundY - baseUnit * 0.22f
+            dog.y - baseUnit * 0.22f
         } else {
             dog.groundY + dog.laneOffsetY + baseUnit * 0.04f
         }
@@ -386,11 +386,11 @@ class RealisticDogRenderer {
             shadowPaint
         )
 
-        // Render high-res 3D Pixar-cartoon bitmap sprites with smooth stride & pose crossfading
+        // Render high-res 60-frame Pixar-cartoon sprite atlas
         val breedIdx = dog.breed.ordinal.coerceIn(0, 5)
-        val idleBmp = dogBitmaps[breedIdx][0]
-        if (idleBmp != null) {
-            draw3DSpriteDog(canvas, dog, breedIdx, idleBmp, baseUnit, bodyLen, chestR)
+        val atlasBmp = dogAtlases[breedIdx]
+        if (atlasBmp != null) {
+            draw3DSpriteDog(canvas, dog, atlasBmp, baseUnit, bodyLen, chestR)
             return
         }
 
@@ -487,59 +487,10 @@ class RealisticDogRenderer {
         canvas.restore()
     }
 
-    private fun drawPoseSprite(
-        canvas: Canvas,
-        dog: DogRenderState,
-        breedIdx: Int,
-        poseSlot: Int,
-        fallbackBmp: Bitmap,
-        targetH: Float,
-        alpha: Int
-    ) {
-        if (alpha <= 2) return
-        if (poseSlot == 1) {
-            val isFastRun = dog.action == DogAction.RUN || dog.action == DogAction.JUMP
-            val chosen = if (isFastRun) {
-                if (sin(dog.stridePhase) >= 0f) {
-                    dogBitmaps[breedIdx][1] ?: fallbackBmp
-                } else {
-                    dogBitmaps[breedIdx][2] ?: dogBitmaps[breedIdx][1] ?: fallbackBmp
-                }
-            } else {
-                // 4-phase walk cycle (run1 -> idle passing stride -> run2 -> idle passing stride)
-                val q = (((dog.stridePhase % 6.283185f) + 6.283185f) % 6.283185f) / 1.570796f
-                when (q.toInt().coerceIn(0, 3)) {
-                    0 -> dogBitmaps[breedIdx][1] ?: fallbackBmp
-                    2 -> dogBitmaps[breedIdx][2] ?: dogBitmaps[breedIdx][1] ?: fallbackBmp
-                    else -> fallbackBmp
-                }
-            }
-            val aspect = chosen.width.toFloat() / chosen.height.toFloat().coerceAtLeast(1f)
-            val dw = targetH * aspect
-            srcRect.set(0, 0, chosen.width, chosen.height)
-            dstRect.set(-dw * 0.5f, -targetH * 0.96f, dw * 0.5f, targetH * 0.04f)
-            spritePaint.alpha = alpha.coerceIn(0, 255)
-            canvas.drawBitmap(chosen, srcRect, dstRect, spritePaint)
-            return
-        }
-        val mapped = when (poseSlot) {
-            3 -> dogBitmaps[breedIdx][3] ?: fallbackBmp
-            4 -> dogBitmaps[breedIdx][4] ?: fallbackBmp
-            else -> fallbackBmp
-        }
-        val aspect = mapped.width.toFloat() / mapped.height.toFloat().coerceAtLeast(1f)
-        val dw = targetH * aspect
-        srcRect.set(0, 0, mapped.width, mapped.height)
-        dstRect.set(-dw * 0.5f, -targetH * 0.96f, dw * 0.5f, targetH * 0.04f)
-        spritePaint.alpha = alpha.coerceIn(0, 255)
-        canvas.drawBitmap(mapped, srcRect, dstRect, spritePaint)
-    }
-
     private fun draw3DSpriteDog(
         canvas: Canvas,
         dog: DogRenderState,
-        breedIdx: Int,
-        idleBmp: Bitmap,
+        atlasBmp: Bitmap,
         baseUnit: Float,
         bodyLen: Float,
         chestR: Float
@@ -550,47 +501,23 @@ class RealisticDogRenderer {
             1f
         }
         val targetH = baseUnit * 1.40f * dog.breed.heightScale * dog.smoothPoseHeightMult * bedFitScale
-        val speedNorm = (abs(dog.smoothVx) / (baseUnit * 3.8f)).coerceIn(0f, 1.2f)
+        val cellW = (atlasBmp.width / ATLAS_COLS).coerceAtLeast(1)
+        val cellH = (atlasBmp.height / ATLAS_ROWS).coerceAtLeast(1)
+        val drawH = targetH / 0.84f
+        val drawW = drawH * (cellW.toFloat() / cellH.toFloat())
+        val approxW = drawW * 0.84f
 
-        val walkBobY = when {
-            dog.bedPulling -> sin(dog.bedPullPhase * 6.283185f) * baseUnit * 0.03f
-            dog.action == DogAction.WALK || dog.action == DogAction.DRAG_BED ->
-                -abs(sin(dog.stridePhase)) * baseUnit * (0.042f + 0.025f * speedNorm)
-            dog.action == DogAction.RUN ->
-                -abs(sin(dog.stridePhase)) * baseUnit * (0.075f + 0.048f * speedNorm)
-            dog.action == DogAction.DIG -> sin(dog.digPhase) * baseUnit * 0.035f
-            else -> 0f
-        }
-        val baseSquash = when {
-            dog.bedPulling -> 0.96f + sin(dog.bedPullPhase * 6.283185f) * 0.03f
-            dog.action == DogAction.SLEEP -> 1f + sin(dog.sleepBreathPhase) * 0.024f
-            dog.action == DogAction.RUN -> 1f + sin(dog.stridePhase * 2f) * 0.042f
-            dog.action == DogAction.PLAY_BOW -> 0.97f + sin(dog.tailPhase * 0.5f) * 0.024f
-            else -> 1f + sin(dog.breathPhase) * 0.012f
-        }
-        val squashY = baseSquash * (1f - dog.landSquash * 0.11f)
+        val squashY = (1f - dog.landSquash * 0.11f).coerceIn(0.84f, 1.08f)
         val squashX = 1f / squashY.coerceAtLeast(0.75f)
 
-        // Smooth 0.26s turnaround pivot (cos easing through minimum width 0.22 with a nimble turn hop)
+        // During turnaround frames 32..43, the atlas handles the 180-deg flip & width smoothly itself
         val turnT = dog.turnProgress.coerceIn(0f, 1f)
-        val faceSign: Float
-        val turnWidthScale: Float
-        val turnHopY: Float
-        val turnLeanDeg: Float
-        if (turnT < 0.999f) {
-            val cosPhase = cos(turnT * 3.1415927f)
-            faceSign = if (turnT < 0.5f) dog.turnStartFacing else dog.facing
-            turnWidthScale = max(0.22f, abs(cosPhase))
-            turnHopY = -baseUnit * 0.08f * sin(turnT * 3.1415927f)
-            turnLeanDeg = sin(turnT * 3.1415927f) * 5.5f
+        val faceSign = if (turnT < 0.999f) {
+            if (dog.turnStartFacing >= 0f) 1f else -1f
         } else {
-            faceSign = if (dog.facing >= 0f) 1f else -1f
-            turnWidthScale = 1f
-            turnHopY = 0f
-            turnLeanDeg = 0f
+            if (dog.facing >= 0f) 1f else -1f
         }
 
-        val transitionBounce = 1f - (1f - dog.poseBlend.coerceIn(0f, 1f)) * 0.05f
         val bedPocketOffsetY = if (dog.inBed) {
             -baseUnit * 0.23f * dog.bedSettlePhase.coerceIn(0f, 1f)
         } else {
@@ -598,39 +525,30 @@ class RealisticDogRenderer {
         }
 
         canvas.save()
-        canvas.translate(dog.x, dog.y + bedPocketOffsetY + walkBobY + turnHopY)
-        canvas.scale(faceSign * turnWidthScale * squashX, squashY * transitionBounce)
-        if (dog.action == DogAction.RUN && speedNorm > 0.45f) {
-            canvas.skew(-0.055f * speedNorm, 0f)
+        canvas.translate(dog.x, dog.y + bedPocketOffsetY)
+        canvas.scale(faceSign * squashX, squashY)
+        if (abs(dog.smoothTiltDeg) > 0.2f) {
+            canvas.rotate(dog.smoothTiltDeg, 0f, -targetH * 0.35f)
         }
-        val totalTilt = dog.smoothTiltDeg + turnLeanDeg
-        if (abs(totalTilt) > 0.2f) {
-            canvas.rotate(totalTilt, 0f, -targetH * 0.35f)
-        }
-
-        val primaryBmp = dogBitmaps[breedIdx][dog.currentPoseIdx] ?: idleBmp
-        val approxW = targetH * (primaryBmp.width.toFloat() / primaryBmp.height.toFloat().coerceAtLeast(1f))
 
         if (dog.action == DogAction.PEE && dog.peeStreamProgress > 0.05f) {
             drawPeeStream(canvas, -approxW * 0.24f, -targetH * 0.34f, dog.peeTargetX, 0f, dog.peeStreamProgress, baseUnit)
         }
 
-        // Gentle brief cross-dissolve strictly between static stances (never during running)
-        if (dog.poseBlend < 0.99f && dog.prevPoseIdx != 1 && dog.currentPoseIdx != 1 && dog.prevPoseIdx != dog.currentPoseIdx) {
-            val fadeOutA = ((1f - dog.poseBlend) * 190f).toInt().coerceIn(0, 190)
-            val fadeInA = (dog.poseBlend * 255f).toInt().coerceIn(0, 255)
-            drawPoseSprite(canvas, dog, breedIdx, dog.prevPoseIdx, idleBmp, targetH, fadeOutA)
-            drawPoseSprite(canvas, dog, breedIdx, dog.currentPoseIdx, idleBmp, targetH, fadeInA)
-        } else {
-            drawPoseSprite(canvas, dog, breedIdx, dog.currentPoseIdx, idleBmp, targetH, 255)
-        }
+        val frameIdx = dog.atlasFrameIdx.coerceIn(0, ATLAS_FRAMES - 1)
+        val col = frameIdx % ATLAS_COLS
+        val row = frameIdx / ATLAS_COLS
+        srcRect.set(col * cellW, row * cellH, (col + 1) * cellW, (row + 1) * cellH)
+        dstRect.set(-drawW * 0.5f, -drawH * 0.90f, drawW * 0.5f, drawH * 0.10f)
         spritePaint.alpha = 255
+        canvas.drawBitmap(atlasBmp, srcRect, dstRect, spritePaint)
 
         if (dog.hasBoneInMouth) {
             drawBone(canvas, approxW * 0.34f, -targetH * (if (dog.currentPoseIdx == 3) 0.28f else 0.62f), 14f, baseUnit * 0.54f, 1f)
         }
 
         if (dog.action == DogAction.SLEEP) {
+            val zFaceSign = if (dog.facing >= 0f) 1f else -1f
             zzzPaint.textSize = baseUnit * 0.22f
             for (i in 0..2) {
                 val t = ((dog.zzzPhase + i * 0.33f) % 1f)
@@ -638,7 +556,7 @@ class RealisticDogRenderer {
                 zzzPaint.color = Color.argb(a, 240, 246, 255)
                 canvas.save()
                 canvas.translate(approxW * 0.26f + baseUnit * t * 0.2f, -targetH * 0.72f - baseUnit * (0.18f + t * 0.55f))
-                canvas.scale(faceSign, 1f)
+                canvas.scale(zFaceSign, 1f)
                 canvas.drawText("z", 0f, 0f, zzzPaint)
                 canvas.restore()
             }
@@ -647,6 +565,12 @@ class RealisticDogRenderer {
         canvas.restore()
         val _unusedB = bodyLen
         val _unusedC = chestR
+    }
+
+    companion object {
+        private const val ATLAS_COLS = 10
+        private const val ATLAS_ROWS = 6
+        private const val ATLAS_FRAMES = 60
     }
 
     private fun strideAngleForAction(

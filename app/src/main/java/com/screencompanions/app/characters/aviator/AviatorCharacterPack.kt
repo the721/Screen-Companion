@@ -46,6 +46,7 @@ private class AviatorVisualController : CharacterVisualController {
     private val pose = AcePose3D()
 
     private var storyController: PlaneBuilderStory? = null
+    private var runwayFlightController: RunwayFlightEvent? = null
     private var campfireStoryController: CampfireStoryEvent? = null
     private var iconVillageController: IconVillageStoryEvent? = null
     private var winterIceClimbController: WinterIceClimbStoryEvent? = null
@@ -60,6 +61,13 @@ private class AviatorVisualController : CharacterVisualController {
                 storyController = PlaneBuilderStory(rig)
             }
             return storyController
+        }
+    override val runwayFlightEvent: SpecialEventController?
+        get() {
+            if (runwayFlightController == null) {
+                runwayFlightController = RunwayFlightEvent(rig)
+            }
+            return runwayFlightController
         }
     override val campfireStoryEvent: SpecialEventController?
         get() {
@@ -119,6 +127,7 @@ private class AviatorVisualController : CharacterVisualController {
         biplane.reset()
         convertible.reset()
         storyController?.reset()
+        runwayFlightController?.reset()
         campfireStoryController?.reset()
         winterIceClimbController?.reset()
         wildernessMountainController?.reset()
@@ -144,6 +153,7 @@ private class AviatorVisualController : CharacterVisualController {
         if (snapshot.state == CompanionState.SPECIAL_EVENT ||
             snapshot.state == CompanionState.CONVERTIBLE_EVENT ||
             snapshot.state == CompanionState.PLANE_STORY_EVENT ||
+            snapshot.state == CompanionState.RUNWAY_FLIGHT_EVENT ||
             snapshot.state == CompanionState.CAMPFIRE_STORY_EVENT ||
             snapshot.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
             snapshot.state == CompanionState.WINTER_ICE_CLIMB_EVENT ||

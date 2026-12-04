@@ -211,6 +211,9 @@ private fun HangarControlScreen(
                     if (cmd is StageCommand.TriggerDogPackAll) {
                         CompanionRuntimeBus.ensureCharacterEnabled("realistic_dog_pack")
                         scope.launch { preferences.toggleCharacterEnabled("realistic_dog_pack", true) }
+                    } else if (cmd !is StageCommand.TriggerWave) {
+                        CompanionRuntimeBus.ensureCharacterEnabled("ace_aviator")
+                        scope.launch { preferences.toggleCharacterEnabled("ace_aviator", true) }
                     }
                     onLaunchCommandOnHome(cmd, label)
                 }
@@ -539,6 +542,13 @@ private fun FlightDeckTriggersCard(
             )
 
             Button(
+                onClick = { onTrigger(StageCommand.TriggerRunwayFlight(), "Runway Tow & Cloud Flight") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("★ Runway Tow, Takeoff & Cloud Cruise")
+            }
+            Button(
                 onClick = { onTrigger(StageCommand.TriggerPlaneStory(), "Cardinal RG Story") },
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth()
@@ -579,11 +589,11 @@ private fun FlightDeckTriggersCard(
             }
 
             FilledTonalButton(
-                onClick = { onTrigger(StageCommand.TriggerDogPackAll(), "Realistic 6-Dog Pack") },
+                onClick = { onTrigger(StageCommand.TriggerDogPackAll(), "Realistic Dog Pack") },
                 enabled = serviceConnected,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("🐾 Summon All 6 Dogs (Realistic Dog Pack)")
+                Text("🐾 Summon Dogs (Max 2 on Screen)")
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

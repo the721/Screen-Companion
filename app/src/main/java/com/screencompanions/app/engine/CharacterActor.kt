@@ -79,6 +79,7 @@ class CharacterActor(
             state == CompanionState.SPECIAL_EVENT ||
             state == CompanionState.CONVERTIBLE_EVENT ||
             state == CompanionState.PLANE_STORY_EVENT ||
+            state == CompanionState.RUNWAY_FLIGHT_EVENT ||
             state == CompanionState.CAMPFIRE_STORY_EVENT ||
             state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
             state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
@@ -91,6 +92,7 @@ class CharacterActor(
             CompanionState.SPECIAL_EVENT -> controller.specialEvent
             CompanionState.CONVERTIBLE_EVENT -> controller.convertibleEvent
             CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
+            CompanionState.RUNWAY_FLIGHT_EVENT -> controller.runwayFlightEvent
             CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
             CompanionState.ICON_VILLAGE_STORY_EVENT -> controller.iconVillageStoryEvent
             CompanionState.WINTER_ICE_CLIMB_EVENT -> controller.winterIceClimbEvent
@@ -250,6 +252,9 @@ class CharacterActor(
             is StageCommand.TriggerPlaneStory -> {
                 launchMajorScene(MajorSceneType.PLANE_BUILDER_STORY, world, scale)
             }
+            is StageCommand.TriggerRunwayFlight -> {
+                launchMajorScene(MajorSceneType.RUNWAY_FLIGHT, world, scale)
+            }
             is StageCommand.TriggerIconVillageStory -> {
                 launchMajorScene(MajorSceneType.ICON_VILLAGE_STORY, world, scale)
             }
@@ -310,6 +315,7 @@ class CharacterActor(
             state != CompanionState.SPECIAL_EVENT &&
             state != CompanionState.CONVERTIBLE_EVENT &&
             state != CompanionState.PLANE_STORY_EVENT &&
+            state != CompanionState.RUNWAY_FLIGHT_EVENT &&
             state != CompanionState.CAMPFIRE_STORY_EVENT &&
             state != CompanionState.ICON_VILLAGE_STORY_EVENT &&
             state != CompanionState.WINTER_ICE_CLIMB_EVENT &&
@@ -369,6 +375,7 @@ class CharacterActor(
             CompanionState.SPECIAL_EVENT,
             CompanionState.CONVERTIBLE_EVENT,
             CompanionState.PLANE_STORY_EVENT,
+            CompanionState.RUNWAY_FLIGHT_EVENT,
             CompanionState.CAMPFIRE_STORY_EVENT,
             CompanionState.ICON_VILLAGE_STORY_EVENT,
             CompanionState.WINTER_ICE_CLIMB_EVENT,
@@ -395,6 +402,10 @@ class CharacterActor(
                 }
                 CompanionState.PLANE_STORY_EVENT -> {
                     controller.planeStoryEvent?.draw(canvas, world.metrics, scale)
+                    return
+                }
+                CompanionState.RUNWAY_FLIGHT_EVENT -> {
+                    controller.runwayFlightEvent?.draw(canvas, world.metrics, scale)
                     return
                 }
                 CompanionState.CAMPFIRE_STORY_EVENT -> {
@@ -435,6 +446,7 @@ class CharacterActor(
             if (controller.specialEvent != null) candidates.add(MajorSceneType.RED_BIPLANE)
             if (controller.convertibleEvent != null) candidates.add(MajorSceneType.RED_CONVERTIBLE)
             if (controller.planeStoryEvent != null) candidates.add(MajorSceneType.PLANE_BUILDER_STORY)
+            if (controller.runwayFlightEvent != null) candidates.add(MajorSceneType.RUNWAY_FLIGHT)
             if (controller.winterIceClimbEvent != null) candidates.add(MajorSceneType.WINTER_ICE_CLIMB)
             if (controller.wildernessMountainEvent != null) candidates.add(MajorSceneType.WILDERNESS_MOUNTAIN)
             if (controller.crackRepairScaffoldEvent != null) candidates.add(MajorSceneType.CRACK_REPAIR_SCAFFOLD)
@@ -481,6 +493,13 @@ class CharacterActor(
             MajorSceneType.PLANE_BUILDER_STORY -> beginSpecialControllerSequence(
                 targetState = CompanionState.PLANE_STORY_EVENT,
                 ctrl = controller.planeStoryEvent,
+                runOffFirst = false,
+                world = world,
+                scale = scale
+            )
+            MajorSceneType.RUNWAY_FLIGHT -> beginSpecialControllerSequence(
+                targetState = CompanionState.RUNWAY_FLIGHT_EVENT,
+                ctrl = controller.runwayFlightEvent,
                 runOffFirst = false,
                 world = world,
                 scale = scale
@@ -654,6 +673,7 @@ class CharacterActor(
             CompanionState.SPECIAL_EVENT -> controller.specialEvent
             CompanionState.CONVERTIBLE_EVENT -> controller.convertibleEvent
             CompanionState.PLANE_STORY_EVENT -> controller.planeStoryEvent
+            CompanionState.RUNWAY_FLIGHT_EVENT -> controller.runwayFlightEvent
             CompanionState.CAMPFIRE_STORY_EVENT -> controller.campfireStoryEvent
             CompanionState.ICON_VILLAGE_STORY_EVENT -> controller.iconVillageStoryEvent
             CompanionState.WINTER_ICE_CLIMB_EVENT -> controller.winterIceClimbEvent
@@ -1131,6 +1151,7 @@ class CharacterActor(
             (state == CompanionState.SPECIAL_EVENT ||
                 state == CompanionState.CONVERTIBLE_EVENT ||
                 state == CompanionState.PLANE_STORY_EVENT ||
+                state == CompanionState.RUNWAY_FLIGHT_EVENT ||
                 state == CompanionState.CAMPFIRE_STORY_EVENT ||
                 state == CompanionState.ICON_VILLAGE_STORY_EVENT) &&
                 (specialPhase == SpecialRunPhase.RUN_OFF_EDGE || specialPhase == SpecialRunPhase.STROLL_BACK_IN) ->

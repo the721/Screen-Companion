@@ -53,14 +53,14 @@ class CrackRepairScaffoldEvent(
     private var totalElapsedSec: Float = 0f
     private var activeScale: Float = 1f
     private var floorY: Float = 2100f
+    private var screenW: Float = 1080f
+    private var screenH: Float = 2300f
 
-    // Branching glass crack polyline (pre-allocated main trunk + sub-kinks + forked branches + spider rings)
+    // Vertical tempered-glass cleavage network (pre-allocated main trunk + sub-kinks + diagonal hairline fissures)
     private val crackX0 = FloatArray(MAIN_SEGS)
     private val crackY0 = FloatArray(MAIN_SEGS)
     private val crackX1 = FloatArray(MAIN_SEGS)
     private val crackY1 = FloatArray(MAIN_SEGS)
-    private val spurX1 = FloatArray(MAIN_SEGS)
-    private val spurY1 = FloatArray(MAIN_SEGS)
     private val subX = FloatArray(MAIN_SEGS * (SUB_STEPS + 1))
     private val subY = FloatArray(MAIN_SEGS * (SUB_STEPS + 1))
     private val branchOwner = IntArray(BRANCH_COUNT)
@@ -70,21 +70,20 @@ class CrackRepairScaffoldEvent(
     private val branchMy = FloatArray(BRANCH_COUNT)
     private val branchEx = FloatArray(BRANCH_COUNT)
     private val branchEy = FloatArray(BRANCH_COUNT)
-    private val chipX = FloatArray(CHIP_COUNT * 3)
-    private val chipY = FloatArray(CHIP_COUNT * 3)
     private val segHealed = FloatArray(MAIN_SEGS) // 0 = broken, 1 = repaired
-    private var impactX: Float = 420f
-    private var impactY: Float = 760f
     private var activeRepairSeg: Int = 0
     private var crackGrowProgress: Float = 0f
 
-    // Hanging Scaffold Position & 3D Pendulum Sway Physics
+    // Hanging Scaffold Position & Wide-Arc 3D Pendulum Sway Physics
     private var scaffoldBaseX: Float = 540f
     private var scaffoldBaseY: Float = -120f
     private var scaffoldTargetX: Float = 540f
     private var scaffoldTargetY: Float = 900f
     private var aceLocalX: Float = 0f // -18u..+18u along platform
 
+    private var pendulumAngleRad: Float = 0f
+    private var pendulumOmega: Float = 0f
+    private var pendulumLiftY: Float = 0f
     private var swayX: Float = 0f
     private var swayVx: Float = 0f
     private var swayZ: Float = 0f // >= 0: distance pulled away from screen glass toward viewer-side out
@@ -119,39 +118,35 @@ class CrackRepairScaffoldEvent(
     // Pre-allocated paints & paths (zero draw alloc)
     private val bubblePath = Path()
     private val crackPath = Path()
-    private val chipPath = Path()
     private val crackHazePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.argb(46, 212, 238, 255)
+        color = Color.argb(42, 200, 232, 255)
     }
     private val crackShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.BEVEL
-        color = Color.argb(150, 12, 20, 32)
+        color = Color.argb(165, 8, 16, 28)
     }
     private val crackCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.BEVEL
-        color = Color.argb(235, 240, 250, 255)
+        color = Color.argb(242, 244, 251, 255)
     }
     private val crackDarkEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.BEVEL
-        color = Color.argb(225, 16, 26, 38)
-    }
-    private val crackChipFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(72, 224, 244, 255)
+        color = Color.argb(232, 12, 20, 32)
     }
     private val crackWebPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.argb(185, 228, 244, 255)
+        strokeJoin = Paint.Join.BEVEL
+        color = Color.argb(205, 230, 245, 255)
     }
     private val cablePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -214,6 +209,9 @@ class CrackRepairScaffoldEvent(
         onStrikeSeated = false
         thrownActive = false
         splatterAlpha = 0f
+        pendulumAngleRad = 0f
+        pendulumOmega = 0f
+        pendulumLiftY = 0f
         swayX = 0f
         swayVx = 0f
         swayZ = 0f
@@ -232,73 +230,64 @@ class CrackRepairScaffoldEvent(
         val d = metrics.density.coerceAtLeast(1f)
         val w = metrics.widthPx.toFloat().coerceAtLeast(320f * d)
         val h = metrics.heightPx.toFloat().coerceAtLeast(700f * d)
+        screenW = w
+        screenH = h
         activeScale = scale
         floorY = metrics.floorY
         reEntrySide = if (exitSide >= 0) 1 else -1
 
-        // Generate realistic tempered-glass fracture network + bullseye impact + forked hairlines
-        var curX = w * 0.14f
-        var curY = h * 0.34f
-        val stepW = (w * 0.72f) / MAIN_SEGS.toFloat()
+        // Generate realistic VERTICAL glass fault fracture + natural acute stress fissures (no bullseye rings!)
+        var curX = w * (0.45f + (Random.nextFloat() - 0.5f) * 0.16f)
+        val topY = max(h * 0.13f, 88f * d)
+        val botY = min(h * 0.77f, floorY - 26f * d)
+        var curY = topY
+        val stepH = (botY - topY).coerceAtLeast(180f * d) / MAIN_SEGS.toFloat()
+
         for (i in 0 until MAIN_SEGS) {
             crackX0[i] = curX
             crackY0[i] = curY
-            val nx = curX + stepW
-            val ny = (curY + (if (i % 2 == 0) 22f else -14f) * d + sin(i * 1.4f) * 18f * d).coerceIn(h * 0.20f, h * 0.68f)
+            val ny = curY + stepH
+            val drift = (if (i % 2 == 0) 1f else -1f) * (12f + (i % 3) * 9f) * d +
+                sin(i * 1.85f + 0.4f) * 14f * d
+            val nx = (curX + drift).coerceIn(w * 0.24f, w * 0.76f)
             crackX1[i] = nx
             crackY1[i] = ny
-            spurX1[i] = nx - stepW * 0.35f + (if (i % 2 == 0) 14f else -16f) * d
-            spurY1[i] = ny + (if (i % 2 == 0) -28f else 32f) * d
             segHealed[i] = 0f
 
-            // Build micro-jagged cleavage kinks along each main segment
+            // Fine crystalline cleavage micro-jags perpendicular to the vertical fracture trunk
             val baseIdx = i * (SUB_STEPS + 1)
             for (s in 0..SUB_STEPS) {
                 val f = s.toFloat() / SUB_STEPS.toFloat()
-                val jitter = if (s == 0 || s == SUB_STEPS) 0f else sin(i * 5.7f + s * 2.9f) * 7.5f * d
-                subX[baseIdx + s] = curX + (nx - curX) * f + cos(s * 2.1f + i) * (if (s == 0 || s == SUB_STEPS) 0f else 3.2f * d)
-                subY[baseIdx + s] = curY + (ny - curY) * f + jitter
+                val edgeWeight = if (s == 0 || s == SUB_STEPS) 0f else 1f
+                val jitterX = (sin(i * 6.3f + s * 2.45f) * 5.8f + cos(s * 3.7f - i) * 2.4f) * d * edgeWeight
+                val jitterY = sin(s * 2.2f + i * 1.7f) * 2.4f * d * edgeWeight
+                subX[baseIdx + s] = curX + (nx - curX) * f + jitterX
+                subY[baseIdx + s] = curY + (ny - curY) * f + jitterY
             }
 
             curX = nx
             curY = ny
         }
 
-        // Anchor shattered bullseye near segment 2 junction
-        impactX = crackX0[2] + (crackX1[2] - crackX0[2]) * 0.45f
-        impactY = crackY0[2] + (crackY1[2] - crackY0[2]) * 0.45f
-
-        // Generate forked secondary spider branches across all segments & around bullseye
+        // Organic acute diagonal stress hairlines branching directly from natural vertical trunk bends
         for (b in 0 until BRANCH_COUNT) {
-            val owner = if (b < 8) 2 else (b % MAIN_SEGS)
+            val owner = b % MAIN_SEGS
             branchOwner[b] = owner
-            val ax = if (b < 8) impactX else (crackX0[owner] + crackX1[owner]) * 0.5f + sin(b * 3.1f) * 12f * d
-            val ay = if (b < 8) impactY else (crackY0[owner] + crackY1[owner]) * 0.5f + cos(b * 2.7f) * 6f * d
-            val angle = if (b < 8) {
-                (b * 0.785f) + 0.35f
-            } else {
-                (if (b % 2 == 0) -1.25f else 1.25f) + sin(b * 4.2f) * 0.55f
-            }
-            val len = if (b < 8) (42f + (b % 3) * 26f) * d else (26f + (b % 4) * 14f) * d
+            val segAnchorT = 0.2f + ((b / MAIN_SEGS) * 0.32f).coerceAtMost(0.65f)
+            val ax = crackX0[owner] + (crackX1[owner] - crackX0[owner]) * segAnchorT
+            val ay = crackY0[owner] + (crackY1[owner] - crackY0[owner]) * segAnchorT
+            val side = if (b % 2 == 0) 1f else -1f
+            // Angle mostly downward & diagonally outward (30° to 68° off vertical)
+            val angleFromDown = (0.42f + (b % 4) * 0.16f + sin(b * 2.3f) * 0.12f) * side
+            val dirX = sin(angleFromDown)
+            val dirY = cos(angleFromDown) * (if (b % 5 == 0) -0.65f else 1f)
+            val len = (24f + (b % 4) * 14f) * d
             branchAx[b] = ax
             branchAy[b] = ay
-            branchMx[b] = ax + cos(angle - 0.14f) * (len * 0.48f)
-            branchMy[b] = ay + sin(angle - 0.14f) * (len * 0.48f)
-            branchEx[b] = ax + cos(angle + 0.12f) * len
-            branchEy[b] = ay + sin(angle + 0.12f) * len
-        }
-
-        // Pre-compute translucent reflective glass-chip triangles around bullseye & trunk
-        for (c in 0 until CHIP_COUNT) {
-            val ang = c * (Math.PI.toFloat() * 2f / CHIP_COUNT.toFloat()) + 0.25f
-            val r0 = (4f + (c % 2) * 7f) * d
-            val r1 = r0 + (9f + (c % 3) * 5f) * d
-            chipX[c * 3] = impactX + cos(ang) * r0
-            chipY[c * 3] = impactY + sin(ang) * r0
-            chipX[c * 3 + 1] = impactX + cos(ang + 0.28f) * r1
-            chipY[c * 3 + 1] = impactY + sin(ang + 0.28f) * r1
-            chipX[c * 3 + 2] = impactX + cos(ang - 0.18f) * (r1 * 0.85f)
-            chipY[c * 3 + 2] = impactY + sin(ang - 0.18f) * (r1 * 0.85f)
+            branchMx[b] = ax + dirX * (len * 0.52f) + side * 3.2f * d
+            branchMy[b] = ay + dirY * (len * 0.48f)
+            branchEx[b] = ax + dirX * len
+            branchEy[b] = ay + dirY * len
         }
 
         phase = Phase.CRACK_PROPAGATE
@@ -309,7 +298,7 @@ class CrackRepairScaffoldEvent(
         scaffoldBaseX = (crackX0[0] + crackX1[0]) * 0.5f
         scaffoldBaseY = -80f * d
         scaffoldTargetX = scaffoldBaseX
-        scaffoldTargetY = crackY0[0] + 42f * d
+        scaffoldTargetY = crackY0[0] + 38f * d
         aceLocalX = 0f
         aceFacing = 1
 
@@ -326,6 +315,8 @@ class CrackRepairScaffoldEvent(
         val d = metrics.density.coerceAtLeast(1f)
         activeScale = CompanionRuntimeBus.effectiveCharacterScale
         val u = d * activeScale
+        screenW = metrics.widthPx.toFloat().coerceAtLeast(320f * d)
+        screenH = metrics.heightPx.toFloat().coerceAtLeast(700f * d)
         floorY = metrics.floorY
 
         phaseElapsedSec += dt
@@ -375,8 +366,8 @@ class CrackRepairScaffoldEvent(
             }
 
             Phase.LOWER_SCAFFOLD -> {
-                val p = (phaseElapsedSec / 5.0f).coerceIn(0f, 1f)
-                val targetY = max(crackY0[0], crackY1[0]) + 46f * d
+                val p = (phaseElapsedSec / 4.2f).coerceIn(0f, 1f)
+                val targetY = ((crackY0[0] + crackY1[0]) * 0.5f + 26f * d).coerceAtLeast(115f * d)
                 scaffoldBaseX = (crackX0[0] + crackX1[0]) * 0.5f
                 scaffoldBaseY = -75f * d + (targetY + 75f * d) * (p * (0.4f + 0.6f * p))
                 expression = AceExpression.PROUD_PILOT
@@ -402,7 +393,7 @@ class CrackRepairScaffoldEvent(
                     val segMidX = (crackX0[activeRepairSeg] + crackX1[activeRepairSeg]) * 0.5f
                     val segMidY = (crackY0[activeRepairSeg] + crackY1[activeRepairSeg]) * 0.5f
                     scaffoldTargetX = segMidX
-                    scaffoldTargetY = segMidY + 42f * d
+                    scaffoldTargetY = (segMidY + 34f * d).coerceIn(110f * d, floorY - 28f * d)
 
                     // Move scaffold smoothly toward target crack section
                     val dx = scaffoldTargetX - scaffoldBaseX
@@ -494,7 +485,7 @@ class CrackRepairScaffoldEvent(
         pose.headPitchDeg = headPitch
         pose.headRollDeg = headRoll
         pose.headNeckTiltDeg = 0f
-        pose.torsoLeanDeg = swayX / (14f * d).coerceAtLeast(1f)
+        pose.torsoLeanDeg = (pendulumAngleRad * 26f).coerceIn(-18f, 18f)
         pose.squashX = 1f
         pose.squashY = 1f
         pose.isSeated = onStrikeSeated
@@ -503,7 +494,7 @@ class CrackRepairScaffoldEvent(
         pose.backFootLiftDp = if (stompLift > 1.4f) stompLift else 0f
         pose.frontFootLiftDp = if (stompLift in 0.2f..1.4f) stompLift else 0f
         pose.tailWagDeg = if (angerLevel > 0.35f) -10f else -24f + sin(totalElapsedSec * 7f) * 14f
-        pose.earSwingDeg = 8f + abs(swayVx) / (18f * d).coerceAtLeast(1f)
+        pose.earSwingDeg = 8f + abs(swayVx) / (12f * d).coerceAtLeast(1f)
         pose.blinkAmount = currentBlink
         pose.expression = expression
         pose.wearReadingGlasses = false
@@ -514,18 +505,26 @@ class CrackRepairScaffoldEvent(
 
         val depthScale = 1f / (1f + swayZ * 0.42f)
         val effU = u * depthScale
-        val deckX = scaffoldBaseX + swayX + aceLocalX
-        val deckY = scaffoldBaseY - 4f * effU
+        val deckX = scaffoldBaseX + swayX
+        val deckY = scaffoldBaseY - pendulumLiftY
+        val deckTiltRad = pendulumAngleRad * 0.52f
+        val cosT = cos(deckTiltRad)
+        val sinT = sin(deckTiltRad)
+        val pivotY = deckY - 22f * effU
+        val collarRelX = aceLocalX
+        val collarRelY = -2.1f * effU
+        val collarWorldX = deckX + collarRelX * cosT - collarRelY * sinT
+        val collarWorldY = pivotY + collarRelX * sinT + collarRelY * cosT
         val sinBodyY = sin(Rig3DMath.degToRad(bodyYaw))
         val cosBodyY = cos(Rig3DMath.degToRad(bodyYaw))
         scarf.update(
             dt = dt,
-            anchorX = deckX - sinBodyY * 2.2f * effU,
-            anchorY = deckY - 20.6f * effU,
+            anchorX = collarWorldX - sinBodyY * 2.2f * effU,
+            anchorY = collarWorldY,
             trailingDir = if (sinBodyY >= 0f) -1 else 1,
             density = d,
             scale = activeScale * depthScale,
-            windStrengthDpPerSec = 26f + abs(swayVx) * 0.15f,
+            windStrengthDpPerSec = 26f + abs(swayVx) * 0.22f,
             segmentLengthDp = 4.4f,
             trailingZ = -cosBodyY
         )
@@ -539,17 +538,34 @@ class CrackRepairScaffoldEvent(
         val linX = CompanionRuntimeBus.linearAccelX
         val linZ = CompanionRuntimeBus.linearAccelZ
 
-        // Lateral pendulum sway
-        val targetSwayX = (-tiltX * 26f + linX * 2.2f).coerceIn(-34f, 34f) * d
-        val accelX = (targetSwayX - swayX) * 18f - swayVx * 2.6f
-        swayVx += accelX * dt
-        swayX = (swayX + swayVx * dt).coerceIn(-44f * d, 44f * d)
+        // True angular pendulum physics so tilting/moving the phone swings the scaffold wide across the screen!
+        val ropeLenPx = max(scaffoldBaseY + 70f * d, 190f * d)
+        val maxLateralSpanPx = (screenW * 0.44f).coerceAtLeast(130f * d)
+        val restoring = -15.5f * sin(pendulumAngleRad)
+        val externalTorque = (-tiltX * 15.8f + linX * 2.8f).coerceIn(-24f, 24f)
+        val angularAccel = restoring + externalTorque - pendulumOmega * 1.15f
+        pendulumOmega = (pendulumOmega + angularAccel * dt).coerceIn(-6.5f, 6.5f)
+        pendulumAngleRad += pendulumOmega * dt
+
+        if (pendulumAngleRad > 0.84f) {
+            pendulumAngleRad = 0.84f
+            if (pendulumOmega > 0f) pendulumOmega = -pendulumOmega * 0.35f
+        } else if (pendulumAngleRad < -0.84f) {
+            pendulumAngleRad = -0.84f
+            if (pendulumOmega < 0f) pendulumOmega = -pendulumOmega * 0.35f
+        }
+
+        val prevSwayX = swayX
+        val arcArmPx = min(ropeLenPx * 0.92f, maxLateralSpanPx / 0.74f)
+        swayX = (sin(pendulumAngleRad) * arcArmPx).coerceIn(-maxLateralSpanPx, maxLateralSpanPx)
+        swayVx = if (dt > 0.0005f) (swayX - prevSwayX) / dt else 0f
+        pendulumLiftY = (1f - cos(pendulumAngleRad)) * min(ropeLenPx * 0.30f, 68f * d)
 
         // Back-and-forth depth sway relative to screen glass (swayZ == 0 touches screen glass!)
         // Tilting phone backward (lower/negative tiltZ or -Z accel pull) swings scaffold outward away from glass (swayZ > 0);
         // tilting back forward lets gravity + spring slam scaffold into the phone glass -> haptic thud!
-        val outwardDrive = ((0.65f - tiltZ) * 0.48f - linZ * 0.045f).coerceIn(-0.22f, 0.72f)
-        val springForceZ = (outwardDrive - swayZ) * 26f - swayVz * 1.9f
+        val outwardDrive = ((0.65f - tiltZ) * 0.62f - linZ * 0.065f).coerceIn(-0.28f, 1.05f)
+        val springForceZ = (outwardDrive - swayZ) * 26f - swayVz * 1.65f
         swayVz += springForceZ * dt
         val nextZ = swayZ + swayVz * dt
 
@@ -557,19 +573,19 @@ class CrackRepairScaffoldEvent(
 
         if (nextZ <= 0f) {
             // Bumped into screen glass! Fire crisp haptic feedback if it swung back fast enough!
-            if (maxOutwardZ > 0.11f && swayVz < -0.45f && (totalElapsedSec - lastBumpUptimeSec) > 0.35f) {
+            if (maxOutwardZ > 0.10f && swayVz < -0.40f && (totalElapsedSec - lastBumpUptimeSec) > 0.32f) {
                 val strength = (abs(swayVz) * 0.45f).coerceIn(0.35f, 1.0f)
                 CompanionRuntimeBus.triggerHapticThud(strength)
                 lastBumpUptimeSec = totalElapsedSec
                 glassRattleTimer = 0.25f
-                swayVz = -swayVz * 0.28f // slight physical bounce off glass
+                swayVz = -swayVz * 0.30f // slight physical bounce off glass
             } else {
                 swayVz = 0f
             }
             swayZ = 0f
             maxOutwardZ = 0f
         } else {
-            swayZ = nextZ.coerceAtMost(0.85f)
+            swayZ = nextZ.coerceAtMost(1.15f)
         }
     }
 
@@ -620,57 +636,77 @@ class CrackRepairScaffoldEvent(
         mat.syncStrokeWidths(u)
 
         localInkOuter.strokeWidth = (1.52f * u).coerceAtLeast(1.35f)
-        crackHazePaint.strokeWidth = (6.2f * d).coerceAtLeast(4.2f)
-        crackShadowPaint.strokeWidth = (2.6f * d).coerceAtLeast(1.8f)
-        crackDarkEdgePaint.strokeWidth = (1.9f * d).coerceAtLeast(1.3f)
-        crackCorePaint.strokeWidth = (1.05f * d).coerceAtLeast(0.8f)
-        crackWebPaint.strokeWidth = (0.85f * d).coerceAtLeast(0.65f)
+        crackHazePaint.strokeWidth = (5.0f * d).coerceAtLeast(3.4f)
+        crackShadowPaint.strokeWidth = (2.3f * d).coerceAtLeast(1.6f)
+        crackDarkEdgePaint.strokeWidth = (1.7f * d).coerceAtLeast(1.2f)
+        crackCorePaint.strokeWidth = (0.95f * d).coerceAtLeast(0.75f)
+        crackWebPaint.strokeWidth = (0.75f * d).coerceAtLeast(0.6f)
         cablePaint.strokeWidth = (1.4f * d).coerceAtLeast(1.1f)
         railYellowPaint.strokeWidth = (2.1f * u).coerceAtLeast(1.6f)
         repairSparkPaint.strokeWidth = (1.7f * u).coerceAtLeast(1.3f)
 
-        // 1. Photorealistic Multi-Layer Tempered Glass Fractures + Optical Specular Shimmer
+        // 1. High-Quality Vertical Tempered Glass Fracture + Optical Specular Shimmer
         drawShatteredGlassCracks(canvas, d)
 
-        // 2. Hanging Window-Cleaner Scaffold + 3D Depth Offset Shadow + Ace
+        // 2. Hanging Window-Cleaner Scaffold + Wide-Arc Pendulum Tilt + Ace
         if (phase != Phase.CRACK_PROPAGATE) {
             val depthScale = 1f / (1f + swayZ * 0.42f)
             val effU = u * depthScale
             val rattleX = if (glassRattleTimer > 0f) sin(totalElapsedSec * 48f) * 1.8f * d else 0f
             val sx = scaffoldBaseX + swayX + rattleX
-            val sy = scaffoldBaseY
+            val sy = scaffoldBaseY - pendulumLiftY
             val halfPlankW = 28f * effU
+            val pivotY = sy - 22f * effU
+            val deckTiltRad = pendulumAngleRad * 0.52f
+            val deckTiltDeg = deckTiltRad * (180f / Math.PI.toFloat())
+            val cosT = cos(deckTiltRad)
+            val sinT = sin(deckTiltRad)
 
-            // Soft shadow cast onto phone glass proportional to distance swayZ!
+            // Soft shadow cast onto phone glass proportional to outward swing swayZ!
             val shadowOffset = (4f + swayZ * 26f) * d
             mat.drawSoftShadow(canvas, sx + shadowOffset * 0.4f, sy + shadowOffset * 0.6f, halfPlankW, 5f * effU, (0.35f + swayZ * 0.45f).coerceIn(0.3f, 0.9f))
 
-            // Twin overhead steel cables anchored above screen top
-            val leftCableX = sx - halfPlankW * 0.85f
-            val rightCableX = sx + halfPlankW * 0.85f
-            canvas.drawLine(scaffoldBaseX - 24f * u, 0f, leftCableX, sy - 22f * effU, cablePaint)
-            canvas.drawLine(scaffoldBaseX + 24f * u, 0f, rightCableX, sy - 22f * effU, cablePaint)
+            // Twin overhead steel cables anchored above screen top connecting to tilted scaffold top corners
+            val bridleHalfW = halfPlankW * 0.85f
+            val topLeftWorldX = sx - bridleHalfW * cosT
+            val topLeftWorldY = pivotY - bridleHalfW * sinT
+            val topRightWorldX = sx + bridleHalfW * cosT
+            val topRightWorldY = pivotY + bridleHalfW * sinT
+            canvas.drawLine(scaffoldBaseX - 24f * u, 0f, topLeftWorldX, topLeftWorldY, cablePaint)
+            canvas.drawLine(scaffoldBaseX + 24f * u, 0f, topRightWorldX, topRightWorldY, cablePaint)
 
-            // Back safety rail & soap bucket
-            canvas.drawLine(leftCableX, sy - 22f * effU, leftCableX, sy, railYellowPaint)
-            canvas.drawLine(rightCableX, sy - 22f * effU, rightCableX, sy, railYellowPaint)
-            canvas.drawLine(leftCableX, sy - 22f * effU, rightCableX, sy - 22f * effU, railYellowPaint)
-
-            canvas.drawRoundRect(sx - halfPlankW * 0.78f, sy - 9.5f * effU, sx - halfPlankW * 0.45f, sy - 2f * effU, 1.0f * effU, 1.0f * effU, bucketBluePaint)
-            canvas.drawRoundRect(sx - halfPlankW * 0.78f, sy - 9.5f * effU, sx - halfPlankW * 0.45f, sy - 2f * effU, 1.0f * effU, 1.0f * effU, localInkOuter)
-
-            // Ace standing or sitting on the scaffold plank
-            val aceDrawX = sx + aceLocalX
-            val aceDrawY = sy - 3.5f * effU
+            // Rotate scaffold rails, bucket, deck, and Ace coherently as a hanging pendulum
             canvas.save()
-            canvas.translate(aceDrawX, aceDrawY)
+            canvas.translate(sx, pivotY)
+            canvas.rotate(deckTiltDeg)
+
+            val localSy = 22f * effU
+            val leftRailX = -bridleHalfW
+            val rightRailX = bridleHalfW
+            canvas.drawLine(leftRailX, 0f, leftRailX, localSy, railYellowPaint)
+            canvas.drawLine(rightRailX, 0f, rightRailX, localSy, railYellowPaint)
+            canvas.drawLine(leftRailX, 0f, rightRailX, 0f, railYellowPaint)
+
+            canvas.drawRoundRect(-halfPlankW * 0.78f, localSy - 9.5f * effU, -halfPlankW * 0.45f, localSy - 2f * effU, 1.0f * effU, 1.0f * effU, bucketBluePaint)
+            canvas.drawRoundRect(-halfPlankW * 0.78f, localSy - 9.5f * effU, -halfPlankW * 0.45f, localSy - 2f * effU, 1.0f * effU, 1.0f * effU, localInkOuter)
+
+            val aceLocalY = localSy - 3.5f * effU
+            canvas.save()
+            canvas.translate(aceLocalX, aceLocalY)
             rig.drawBackAndTorso3D(canvas, pose, effU)
             canvas.restore()
 
+            canvas.restore()
+
+            // Scarf is simulated in world coordinates so draw it in world space right behind Ace's head!
             scarf.draw(canvas, density = d, scale = scale * depthScale, baseHalfWidthDp = 2.8f)
 
             canvas.save()
-            canvas.translate(aceDrawX, aceDrawY)
+            canvas.translate(sx, pivotY)
+            canvas.rotate(deckTiltDeg)
+
+            canvas.save()
+            canvas.translate(aceLocalX, aceLocalY)
             rig.drawCollarHeadAndFrontArm3D(canvas, pose, effU)
             if (phase == Phase.REPAIR_LOOP && !onStrikeSeated && angerLevel < 0.45f) {
                 drawSqueegeeInHand(canvas, effU)
@@ -678,15 +714,17 @@ class CrackRepairScaffoldEvent(
             canvas.restore()
 
             // Scaffold deck plank & front safety rail
-            canvas.drawRoundRect(sx - halfPlankW, sy - 3.8f * effU, sx + halfPlankW, sy + 1.5f * effU, 1.4f * effU, 1.4f * effU, platformDeckPaint)
-            canvas.drawRect(sx - halfPlankW, sy - 0.5f * effU, sx + halfPlankW, sy + 1.5f * effU, platformDeckDarkPaint)
-            canvas.drawRoundRect(sx - halfPlankW, sy - 3.8f * effU, sx + halfPlankW, sy + 1.5f * effU, 1.4f * effU, 1.4f * effU, localInkOuter)
-            canvas.drawLine(leftCableX, sy - 13f * effU, rightCableX, sy - 13f * effU, railYellowPaint)
+            canvas.drawRoundRect(-halfPlankW, localSy - 3.8f * effU, halfPlankW, localSy + 1.5f * effU, 1.4f * effU, 1.4f * effU, platformDeckPaint)
+            canvas.drawRect(-halfPlankW, localSy - 0.5f * effU, halfPlankW, localSy + 1.5f * effU, platformDeckDarkPaint)
+            canvas.drawRoundRect(-halfPlankW, localSy - 3.8f * effU, halfPlankW, localSy + 1.5f * effU, 1.4f * effU, 1.4f * effU, localInkOuter)
+            canvas.drawLine(leftRailX, localSy - 13f * effU, rightRailX, localSy - 13f * effU, railYellowPaint)
 
             // Comic "@#$%&!" cursing speech bubble when Ace is mad!
             if (angerLevel >= 0.42f || onStrikeSeated) {
-                drawCursingBubble(canvas, aceDrawX, aceDrawY - 40f * effU, effU)
+                drawCursingBubble(canvas, aceLocalX, aceLocalY - 40f * effU, effU)
             }
+
+            canvas.restore()
         }
 
         // 3. Thrown Sponge Projectile Flying Into the Phone Screen Glass & Soapy Splatter!
@@ -752,57 +790,24 @@ class CrackRepairScaffoldEvent(
     private fun drawShatteredGlassCracks(canvas: Canvas, d: Float) {
         val growFrac = if (phase == Phase.CRACK_PROPAGATE) crackGrowProgress else 1f
         val maxSegs = (growFrac * MAIN_SEGS).toInt().coerceIn(0, MAIN_SEGS)
-        val tiltShiftX = (-CompanionRuntimeBus.phoneTiltX * 1.6f - 0.6f) * d
-        val tiltShiftY = (CompanionRuntimeBus.phoneTiltY * 1.4f - 0.7f) * d
-        val shimmerAlpha = (195 + (abs(CompanionRuntimeBus.phoneTiltX) * 58f).toInt()).coerceIn(185, 255)
+        val tiltShiftX = (-CompanionRuntimeBus.phoneTiltX * 1.4f - 0.55f) * d
+        val tiltShiftY = (CompanionRuntimeBus.phoneTiltY * 1.2f - 0.55f) * d
+        val shimmerAlpha = (205 + (abs(CompanionRuntimeBus.phoneTiltX) * 48f).toInt()).coerceIn(195, 255)
         crackCorePaint.alpha = shimmerAlpha
-        crackWebPaint.alpha = (shimmerAlpha * 0.72f).toInt()
+        crackWebPaint.alpha = (shimmerAlpha * 0.78f).toInt()
 
-        // Bullseye spiderweb rings & crystalline triangular glass chips around impact center
-        val impactRemain = (1f - segHealed[2]).coerceIn(0f, 1f)
-        if (impactRemain > 0.04f && (phase != Phase.CRACK_PROPAGATE || crackGrowProgress > 0.32f)) {
-            val webGrow = if (phase == Phase.CRACK_PROPAGATE) ((crackGrowProgress - 0.32f) / 0.35f).coerceIn(0f, 1f) else impactRemain
-            crackChipFillPaint.alpha = (impactRemain * 78f * webGrow).toInt().coerceIn(0, 255)
-            for (c in 0 until CHIP_COUNT) {
-                chipPath.reset()
-                chipPath.moveTo(chipX[c * 3], chipY[c * 3])
-                chipPath.lineTo(chipX[c * 3 + 1], chipY[c * 3 + 1])
-                chipPath.lineTo(chipX[c * 3 + 2], chipY[c * 3 + 2])
-                chipPath.close()
-                canvas.drawPath(chipPath, crackChipFillPaint)
-                canvas.drawPath(chipPath, crackWebPaint)
-            }
-            for (ring in 1..3) {
-                val radius = ring * 13.5f * d * webGrow
-                crackPath.reset()
-                for (pt in 0..8) {
-                    val ang = pt * (Math.PI.toFloat() * 2f / 8f)
-                    val wobble = 1f + sin(pt * 2.5f + ring) * 0.16f
-                    val px = impactX + cos(ang) * radius * wobble
-                    val py = impactY + sin(ang) * radius * wobble
-                    if (pt == 0) crackPath.moveTo(px, py) else crackPath.lineTo(px, py)
-                }
-                crackPath.close()
-                canvas.drawPath(crackPath, crackDarkEdgePaint)
-                canvas.drawPath(crackPath, crackWebPaint)
-            }
-            // Bright white crushed impact core dot
-            crackChipFillPaint.alpha = (impactRemain * 210f * webGrow).toInt().coerceIn(0, 255)
-            canvas.drawCircle(impactX, impactY, 4.2f * d, crackChipFillPaint)
-        }
-
-        // Secondary spider branches connected to each segment
+        // Diagonal secondary stress hairlines branching directly from natural vertical cleavage bends
         for (b in 0 until BRANCH_COUNT) {
             val owner = branchOwner[b]
             if (owner >= maxSegs && phase == Phase.CRACK_PROPAGATE) continue
             val remain = (1f - segHealed[owner]).coerceIn(0f, 1f)
-            if (remain <= 0.10f) continue
+            if (remain <= 0.12f) continue
             crackPath.reset()
             crackPath.moveTo(branchAx[b], branchAy[b])
             crackPath.lineTo(branchMx[b], branchMy[b])
             crackPath.lineTo(branchEx[b], branchEy[b])
             canvas.save()
-            canvas.translate(1.0f * d, 1.1f * d)
+            canvas.translate(0.95f * d, 1.0f * d)
             canvas.drawPath(crackPath, crackShadowPaint)
             canvas.restore()
             canvas.drawPath(crackPath, crackDarkEdgePaint)
@@ -812,7 +817,7 @@ class CrackRepairScaffoldEvent(
             canvas.restore()
         }
 
-        // Primary multi-kink tempered glass fault trunk (4-layer optical glass cleavage pass)
+        // Primary vertical tempered glass fracture trunk (4-layer optical cleavage depth pass)
         for (i in 0 until MAIN_SEGS) {
             if (i >= maxSegs && phase == Phase.CRACK_PROPAGATE) break
             val remain = (1f - segHealed[i]).coerceIn(0f, 1f)
@@ -830,16 +835,16 @@ class CrackRepairScaffoldEvent(
                 crackPath.lineTo(subX[baseIdx + s], subY[baseIdx + s])
             }
 
-            // Pass 1: Milky internal stress halo
+            // Pass 1: Subtle internal glass stress diffusion haze
             canvas.drawPath(crackPath, crackHazePaint)
-            // Pass 2: Recessed shadow thickness offset
+            // Pass 2: Recessed shadow bevel offset
             canvas.save()
-            canvas.translate(1.2f * d, 1.3f * d)
+            canvas.translate(1.25f * d, 1.15f * d)
             canvas.drawPath(crackPath, crackShadowPaint)
             canvas.restore()
             // Pass 3: Dark razor cleavage core
             canvas.drawPath(crackPath, crackDarkEdgePaint)
-            // Pass 4: Crisp tilt-reactive internal glass glint highlight
+            // Pass 4: Crisp tilt-reactive internal glass specular edge
             canvas.save()
             canvas.translate(tiltShiftX, tiltShiftY)
             canvas.drawPath(crackPath, crackCorePaint)
@@ -853,9 +858,8 @@ class CrackRepairScaffoldEvent(
     }
 
     companion object {
-        private const val MAIN_SEGS = 6
-        private const val SUB_STEPS = 5
-        private const val BRANCH_COUNT = 18
-        private const val CHIP_COUNT = 8
+        private const val MAIN_SEGS = 7
+        private const val SUB_STEPS = 8
+        private const val BRANCH_COUNT = 20
     }
 }

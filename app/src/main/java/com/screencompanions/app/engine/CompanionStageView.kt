@@ -30,6 +30,9 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     private val choreographer = Choreographer.getInstance()
     private val world = PhysicsWorld()
     private val activeActors = LinkedHashMap<String, CharacterActor>()
+    private val enabledCastOrder = ArrayList<String>()
+    private var spotlightActorId: String? = null
+    private var spotlightElapsedSec: Float = 0f
     private val motionMonitor = DeviceMotionMonitor(context)
 
     private var currentVisibility: VisibilityState = VisibilityState.PAUSED_LOCKED
@@ -75,22 +78,40 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         invalidate()
     }
 
+    private fun currentSpotlightActor(): CharacterActor? = spotlightActorId?.let { activeActors[it] }
+
+    private fun switchSpotlight(targetId: String, resetEntrance: Boolean = true) {
+        if (spotlightActorId == targetId) return
+        currentSpotlightActor()?.onHiddenReset()
+        spotlightActorId = targetId
+        spotlightElapsedSec = 0f
+        if (resetEntrance) {
+            activeActors[targetId]?.resetForWakeEntrance(world, effectiveScale)
+        }
+    }
+
+    private fun isBusySpecialScene(actor: CharacterActor): Boolean {
+        return actor.state == CompanionState.SPECIAL_EVENT ||
+            actor.state == CompanionState.CONVERTIBLE_EVENT ||
+            actor.state == CompanionState.PLANE_STORY_EVENT ||
+            actor.state == CompanionState.RUNWAY_FLIGHT_EVENT ||
+            actor.state == CompanionState.CAMPFIRE_STORY_EVENT ||
+            actor.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
+            actor.state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
+            actor.state == CompanionState.WILDERNESS_MOUNTAIN_EVENT ||
+            actor.state == CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT
+    }
+
     fun onVisibilityChanged(newState: VisibilityState) {
         val wasRendering = currentVisibility.shouldRender
         currentVisibility = newState
 
-        for (actor in activeActors.values) {
-            actor.onVisibilityChanged(newState, world, effectiveScale)
-        }
+        currentSpotlightActor()?.onVisibilityChanged(newState, world, effectiveScale)
 
         if (newState.shouldRender) {
-            for (actor in activeActors.values) {
-                val isSpecialScene = actor.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
-                    actor.state == CompanionState.PLANE_STORY_EVENT ||
-                    actor.state == CompanionState.CAMPFIRE_STORY_EVENT ||
-                    actor.state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
-                    actor.state == CompanionState.WILDERNESS_MOUNTAIN_EVENT ||
-                    actor.state == CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT
+            val actor = currentSpotlightActor()
+            if (actor != null) {
+                val isSpecialScene = isBusySpecialScene(actor)
                 if (!isSpecialScene &&
                     (!wasRendering ||
                         actor.isOffScreenExited() ||
@@ -109,11 +130,9 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             forceRestartFrameLoop()
             startWatchdog()
             tryDispatchPendingCommand()
-        } else if (newState.allowGracefulExit && activeActors.values.any { !it.isOffScreenExited() }) {
+        } else if (newState.allowGracefulExit && currentSpotlightActor()?.isOffScreenExited() == false) {
             stopWatchdog()
-            for (actor in activeActors.values) {
-                actor.beginGracefulExit(world)
-            }
+            currentSpotlightActor()?.beginGracefulExit(world)
             forceRestartFrameLoop()
         } else {
             stopWatchdog()
@@ -143,7 +162,9 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
         tryDispatchPendingCommand()
 
-        for (actor in activeActors.values) {
+        // Strictly only ONE character pack updates and renders on screen at a time
+        val actor = currentSpotlightActor()
+        if (actor != null) {
             actor.update(
                 dt = dt,
                 world = world,
@@ -151,16 +172,27 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                 activityEnergy = activityEnergy,
                 animationIntervalSeconds = animationIntervalSeconds
             )
+            spotlightElapsedSec += dt
+            if (currentVisibility.shouldRender &&
+                enabledCastOrder.size > 1 &&
+                spotlightElapsedSec >= 95f &&
+                !isBusySpecialScene(actor)
+            ) {
+                val curIdx = enabledCastOrder.indexOf(spotlightActorId)
+                val nextId = enabledCastOrder[(curIdx + 1) % enabledCastOrder.size]
+                switchSpotlight(nextId, resetEntrance = true)
+            }
         }
 
         invalidate()
 
-        if (!currentVisibility.shouldRender && activeActors.values.all { it.isOffScreenExited() }) {
+        val spotOffscreen = currentSpotlightActor()?.isOffScreenExited() ?: true
+        if (!currentVisibility.shouldRender && spotOffscreen) {
             stopWatchdog()
             stopFrameLoop()
             motionMonitor.stop()
-            for (actor in activeActors.values) {
-                actor.onHiddenReset()
+            for (a in activeActors.values) {
+                a.onHiddenReset()
             }
             visibility = GONE
             postInvalidate()
@@ -172,12 +204,11 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!currentVisibility.shouldRender && activeActors.values.all { it.isOffScreenExited() }) {
+        val spot = currentSpotlightActor() ?: return
+        if (!currentVisibility.shouldRender && spot.isOffScreenExited()) {
             return
         }
-        for (actor in activeActors.values) {
-            actor.draw(canvas, world, effectiveScale)
-        }
+        spot.draw(canvas, world, effectiveScale)
     }
 
     override fun onDetachedFromWindow() {
@@ -300,15 +331,22 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         pendingCommandEnvelope = null
         CompanionRuntimeBus.consumeCommand(env.id)
 
-        visibility = VISIBLE
-        for (actor in activeActors.values) {
-            actor.executeStageCommand(
-                command = cmd,
-                world = world,
-                scale = effectiveScale,
-                intervalSeconds = animationIntervalSeconds
-            )
+        val targetId = if (cmd is StageCommand.TriggerDogPackAll) {
+            "realistic_dog_pack"
+        } else {
+            "ace_aviator"
         }
+        if (activeActors.containsKey(targetId)) {
+            switchSpotlight(targetId, resetEntrance = false)
+        }
+
+        visibility = VISIBLE
+        currentSpotlightActor()?.executeStageCommand(
+            command = cmd,
+            world = world,
+            scale = effectiveScale,
+            intervalSeconds = animationIntervalSeconds
+        )
         forceRestartFrameLoop()
         startWatchdog()
         invalidate()
@@ -331,6 +369,13 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                 actor.resetForWakeEntrance(world, effectiveScale)
                 activeActors[id] = actor
             }
+        }
+
+        enabledCastOrder.clear()
+        enabledCastOrder.addAll(activeActors.keys)
+        if (spotlightActorId == null || spotlightActorId !in activeActors) {
+            spotlightActorId = enabledCastOrder.firstOrNull()
+            spotlightElapsedSec = 0f
         }
 
         if (activeActors.isEmpty()) {
