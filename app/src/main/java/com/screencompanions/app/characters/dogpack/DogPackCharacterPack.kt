@@ -509,7 +509,7 @@ class DogPackVisualController : CharacterVisualController {
         }
 
         val targetHMult = when (targetPose) {
-            4 -> 0.56f
+            4 -> 0.82f
             3 -> 0.84f
             1 -> 0.94f
             else -> 1.0f
@@ -935,7 +935,7 @@ class DogPackVisualController : CharacterVisualController {
         bed.y = bed.targetY
         dog.render.y = bed.y
         // Anchor dog's jaws cleanly onto the front-facing bolster rim edge of prop_dog_bed.png
-        val gripOffsetX = moveDir * lastBaseUnit * 1.56f
+        val gripOffsetX = moveDir * lastBaseUnit * 1.38f
         dog.render.x = bed.x + gripOffsetX
         dog.render.headPitchDeg = 15f
         dog.render.jawOpen = 0.24f

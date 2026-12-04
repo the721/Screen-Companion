@@ -254,7 +254,7 @@ class RealisticDogRenderer {
 
         val bmp = bedBitmap
         if (bmp != null) {
-            val drawW = baseUnit * 2.75f
+            val drawW = baseUnit * 2.45f
             val drawH = drawW * (bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f))
             srcRect.set(0, 0, bmp.width, bmp.height)
             dstRect.set(bed.x - drawW * 0.5f, bed.y - drawH * 0.92f, bed.x + drawW * 0.5f, bed.y + drawH * 0.08f)
@@ -293,7 +293,7 @@ class RealisticDogRenderer {
         ensureSpritesLoaded()
         val frontBmp = bedFrontBitmap ?: return
         val fullBmp = bedBitmap ?: frontBmp
-        val drawW = baseUnit * 2.75f
+        val drawW = baseUnit * 2.45f
         val drawH = drawW * (fullBmp.height.toFloat() / fullBmp.width.toFloat().coerceAtLeast(1f))
         srcRect.set(0, 0, frontBmp.width, frontBmp.height)
         dstRect.set(bed.x - drawW * 0.5f, bed.y - drawH * 0.92f, bed.x + drawW * 0.5f, bed.y + drawH * 0.08f)
@@ -496,11 +496,16 @@ class RealisticDogRenderer {
         chestR: Float
     ) {
         val bedFitScale = if (dog.inBed) {
-            1f - dog.bedSettlePhase.coerceIn(0f, 1f) * 0.22f
+            1f - dog.bedSettlePhase.coerceIn(0f, 1f) * 0.08f
         } else {
             1f
         }
-        val targetH = baseUnit * 1.40f * dog.breed.heightScale * dog.smoothPoseHeightMult * bedFitScale
+        val rawTargetH = baseUnit * 1.40f * dog.breed.heightScale * dog.smoothPoseHeightMult * bedFitScale
+        val targetH = if (dog.inBed && dog.action == DogAction.SLEEP) {
+            min(rawTargetH, baseUnit * 1.02f)
+        } else {
+            rawTargetH
+        }
         val cellW = (atlasBmp.width / ATLAS_COLS).coerceAtLeast(1)
         val cellH = (atlasBmp.height / ATLAS_ROWS).coerceAtLeast(1)
         val drawH = targetH / 0.84f
@@ -519,7 +524,7 @@ class RealisticDogRenderer {
         }
 
         val bedPocketOffsetY = if (dog.inBed) {
-            -baseUnit * 0.23f * dog.bedSettlePhase.coerceIn(0f, 1f)
+            -baseUnit * 0.35f * dog.bedSettlePhase.coerceIn(0f, 1f)
         } else {
             dog.laneOffsetY
         }
