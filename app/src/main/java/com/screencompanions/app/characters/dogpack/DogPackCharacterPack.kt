@@ -43,6 +43,10 @@ private enum class DogMission {
     DIG_HOLE,
     CHEW_BONE,
     CHOW_MARK_BUTTON,
+    BARK_PLAY,
+    CHASE_TOY,
+    CARRY_TOY,
+    TUG_WAR,
     LEAVE_SCREEN
 }
 
@@ -62,6 +66,7 @@ private class DogAgent(
     var vx: Float = 0f
     var chaseMateIndex: Int = -1
     var holeIndex: Int = -1
+    var toyIndex: Int = -1
     var buttonSlot: Int = 0
     var entrySide: Float = -1f
     var clodCooldown: Float = 0f
@@ -72,6 +77,15 @@ private class DogAgent(
     var facingFlipCooldown: Float = 0f
     var bedSettleDuration: Float = 1.6f
     var bedNestleFlipMask: Int = 0
+    var barkRemaining: Int = 0
+    var barkSubClock: Float = 0f
+
+    fun triggerBarkBurst(count: Int) {
+        if (barkRemaining <= 0) {
+            barkRemaining = count
+            barkSubClock = 0f
+        }
+    }
 }
 
 class DogPackVisualController : CharacterVisualController {
@@ -82,11 +96,14 @@ class DogPackVisualController : CharacterVisualController {
     private val holes = Array(3) { DirtHoleProp() }
     private val clods = Array(20) { DirtClodParticle() }
     private val peeMarks = Array(3) { slot -> PeeMarkProp(slot) }
+    private val toys = Array(2) { DogToyProp() }
 
     private var initialized = false
     private var rosterTimer = 0f
     private var allPackShowcaseTimer = 0f
     private var bedCooldown = 5f
+    private var toySpawnCooldown = 2.5f
+    private var nextToyCycle = 0
     private var lastBaseUnit = 39f
     private var lastFloorY = 1800f
     private var lastScreenW = 1080f
@@ -110,8 +127,17 @@ class DogPackVisualController : CharacterVisualController {
         for (p in peeMarks) {
             p.active = false
         }
+        for (t in toys) {
+            t.active = false
+            t.holderIdxA = -1
+            t.holderIdxB = -1
+        }
         for (a in agents) {
             a.active = false
+            a.render.holdingToy = false
+            a.render.barkPulse = 0f
+            a.render.stomachTuck = 0f
+            a.barkRemaining = 0
         }
         allPackShowcaseTimer = 0f
     }
@@ -155,6 +181,9 @@ class DogPackVisualController : CharacterVisualController {
         if (bedCooldown > 0f) {
             bedCooldown = max(0f, bedCooldown - clampedDt)
         }
+        if (toySpawnCooldown > 0f) {
+            toySpawnCooldown = max(0f, toySpawnCooldown - clampedDt)
+        }
 
         managePackRoster(clampedDt, w, floorY)
         updateProps(clampedDt, w, floorY)
@@ -192,8 +221,24 @@ class DogPackVisualController : CharacterVisualController {
         // 4. Front quilted bolster rim ON TOP OF sleeping dogs
         renderer.drawDogBedFrontRim(canvas, bed, unit)
 
+        // 4b. Ground-resting free toys (bouncing tennis ball, lying squeaky plush or coiled rope)
+        for (i in toys.indices) {
+            val t = toys[i]
+            if (t.active && t.holderIdxA < 0 && t.holderIdxB < 0) {
+                renderer.drawToy(canvas, t, unit)
+            }
+        }
+
         // 5. Foreground active dogs sorted back-to-front by subtle depth lane offset
         drawForegroundDogsSorted(canvas, unit)
+
+        // 6. Active stretched rope tug toys spanning between dogs' mouths
+        for (i in toys.indices) {
+            val t = toys[i]
+            if (t.active && t.type == ToyType.ROPE_TUG && (t.holderIdxA >= 0 || t.holderIdxB >= 0)) {
+                renderer.drawToy(canvas, t, unit)
+            }
+        }
     }
 
     private fun drawForegroundDogsSorted(canvas: Canvas, unit: Float) {
@@ -270,10 +315,14 @@ class DogPackVisualController : CharacterVisualController {
         } else {
             assignDigMission(dogA, w, floorY)
         }
-        if (dogB.breed == DogBreed.SMOOTH_CHOW) {
-            assignChowMarkMission(dogB, w)
+        // Spawn an interactive toy on screen immediately so dogB engages in chase/play/bark!
+        val toySlot = spawnToy(w * 0.54f, floorY - lastBaseUnit * 0.6f, ToyType.values()[nextToyCycle % 3])
+        nextToyCycle = (nextToyCycle + 1) % 3
+        if (toySlot >= 0) {
+            assignToyMission(dogB, toySlot)
+            dogB.triggerBarkBurst(2)
         } else {
-            assignRoamMission(dogB, w, runFast = true)
+            assignDigMission(dogB, w, floorY)
         }
     }
 
@@ -299,11 +348,14 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.currentPoseIdx = 1
         dog.render.prevPoseIdx = 1
         dog.render.poseBlend = 1f
-        dog.render.animBand = 2
-        dog.render.atlasFrameIdx = 80
-        dog.render.prevAtlasFrameIdx = 80
-        dog.render.prevAtlasFaceSign = dog.render.facing
-        dog.render.atlasBandBlend = 1f
+        dog.render.gaitBlend = 0.6f
+        dog.render.barkPulse = 0f
+        dog.render.stomachTuck = 0f
+        dog.render.crouchAmount = 0f
+        dog.render.brakeLean = 0f
+        dog.render.headLookPitchDeg = 0f
+        dog.render.holdingToy = false
+        dog.barkRemaining = 0
         dog.render.smoothPoseHeightMult = 0.94f
         dog.render.landSquash = 0f
         dog.render.hasBoneInMouth = false
@@ -403,6 +455,9 @@ class DogPackVisualController : CharacterVisualController {
                 p.active = false
             }
         }
+
+        // Update interactive toys (Tennis Ball, Braided Rope Tug, Squeaky Plush)
+        updateToys(dt, w, floorY)
     }
 
     private fun updateDog(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
@@ -458,6 +513,9 @@ class DogPackVisualController : CharacterVisualController {
         if (dog.mission != DogMission.DRAG_BED_IN) {
             dog.render.bedPulling = false
         }
+        if (dog.mission != DogMission.CARRY_TOY && dog.mission != DogMission.TUG_WAR) {
+            dog.render.holdingToy = false
+        }
 
         when (dog.mission) {
             DogMission.ROAM -> updateRoam(dog, dt, w, floorY)
@@ -473,55 +531,77 @@ class DogPackVisualController : CharacterVisualController {
             DogMission.DIG_HOLE -> updateDigHole(dog, dt, w, floorY)
             DogMission.CHEW_BONE -> updateChewBone(dog, dt, w)
             DogMission.CHOW_MARK_BUTTON -> updateChowMark(dog, dt, w, floorY)
+            DogMission.BARK_PLAY -> updateBarkPlay(dog, w)
+            DogMission.CHASE_TOY -> updateChaseToy(dog, dt, w)
+            DogMission.CARRY_TOY -> updateCarryToy(dog, dt, w)
+            DogMission.TUG_WAR -> updateTugWar(dog, dt, w)
             DogMission.LEAVE_SCREEN -> updateLeaveScreen(dog, dt, w)
         }
 
-        // Smooth exponential velocity easing (no abrupt starts or stops)
+        // Smooth exponential velocity easing & foot-speed locking (eliminates ice skating)
         val vxAlpha = (1f - exp(-10f * dt)).coerceIn(0f, 1f)
         dog.render.smoothVx += (dog.desiredVx - dog.render.smoothVx) * vxAlpha
         if (dog.mission != DogMission.DRAG_BED_IN) {
             dog.render.x += dog.render.smoothVx * dt
         }
-        dog.render.stridePhase += dt * ((abs(dog.render.smoothVx) / lastBaseUnit.coerceAtLeast(1f)) * 3.1f).coerceIn(0f, 15.5f)
+        val absVx = abs(dog.render.smoothVx)
+        dog.render.stridePhase += dt * (absVx / (lastBaseUnit * 0.40f).coerceAtLeast(1f)).coerceIn(0f, 18f)
+
+        // Smooth walk -> trot -> gallop gait blend, braking lean, and anticipation crouch
+        val kinAlpha = (1f - exp(-11f * dt)).coerceIn(0f, 1f)
+        val targetGait = ((absVx / lastBaseUnit.coerceAtLeast(1f) - 1.3f) / 2.2f).coerceIn(0f, 1f)
+        dog.render.gaitBlend += (targetGait - dog.render.gaitBlend) * kinAlpha
+
+        val decelAmt = ((absVx - abs(dog.desiredVx)) / lastBaseUnit.coerceAtLeast(1f)).coerceAtLeast(0f)
+        val targetBrake = (decelAmt * 0.42f).coerceIn(0f, 1f)
+        dog.render.brakeLean += (targetBrake - dog.render.brakeLean) * kinAlpha
+
+        val targetCrouch = when (dog.render.action) {
+            DogAction.DIG -> 0.72f
+            DogAction.PLAY_BOW -> 0.85f
+            DogAction.TUG_WAR -> 0.65f
+            else -> if (!dog.onGround && dog.vy < 0f) 0.28f else 0f
+        }
+        dog.render.crouchAmount += (targetCrouch - dog.render.crouchAmount) * kinAlpha
+
+        val targetLook = when (dog.render.action) {
+            DogAction.DIG -> 22f
+            DogAction.BARK -> -12f
+            else -> dog.render.headPitchDeg * 0.65f
+        }
+        dog.render.headLookPitchDeg += (targetLook - dog.render.headLookPitchDeg) * kinAlpha
+
+        // Bark burst driver: hinged jaw opens crisp & stomach pulls sharply inward on every bark!
+        if (dog.barkRemaining > 0) {
+            dog.barkSubClock += dt
+            val cycleDur = 0.34f
+            if (dog.barkSubClock >= cycleDur) {
+                dog.barkSubClock -= cycleDur
+                dog.barkRemaining--
+            }
+            if (dog.barkRemaining > 0) {
+                val p = (dog.barkSubClock / cycleDur).coerceIn(0f, 1f)
+                val pulse = when {
+                    p < 0.18f -> 0f
+                    p < 0.62f -> sin(((p - 0.18f) / 0.44f) * 3.1415927f)
+                    else -> 0f
+                }
+                dog.render.barkPulse = pulse
+                dog.render.stomachTuck = pulse
+                dog.render.jawOpen = max(dog.render.jawOpen, pulse * 0.94f)
+            } else {
+                dog.render.barkPulse = 0f
+                dog.render.stomachTuck = 0f
+            }
+        } else {
+            dog.render.barkPulse *= exp(-14f * dt)
+            dog.render.stomachTuck *= exp(-12f * dt)
+        }
 
         // Smooth horizontal turn pivoting
         val faceAlpha = (1f - exp(-12f * dt)).coerceIn(0f, 1f)
         dog.render.renderFacing += (dog.render.facing - dog.render.renderFacing) * faceAlpha
-
-        // Smooth pose crossfading with velocity hysteresis (eliminates 30fps pose flicker)
-        val absVx = abs(dog.render.smoothVx)
-        val targetPose = when {
-            dog.render.bedPulling -> 3
-            dog.render.action == DogAction.SLEEP -> 4
-            dog.render.action == DogAction.PLAY_BOW || dog.render.action == DogAction.DIG || dog.render.action == DogAction.CHEW_BONE -> 3
-            dog.render.action == DogAction.RUN || dog.render.action == DogAction.JUMP -> 1
-            dog.render.action == DogAction.WALK || dog.render.action == DogAction.DRAG_BED -> {
-                if (dog.render.currentPoseIdx == 1) {
-                    if (absVx > lastBaseUnit * 0.25f) 1 else 0
-                } else {
-                    if (absVx > lastBaseUnit * 0.55f) 1 else 0
-                }
-            }
-            else -> 0
-        }
-        if (targetPose != dog.render.currentPoseIdx) {
-            dog.render.prevPoseIdx = dog.render.currentPoseIdx
-            dog.render.currentPoseIdx = targetPose
-            dog.render.poseBlend = 0f
-        }
-        if (dog.render.poseBlend < 1f) {
-            val blendDur = if (targetPose == 1 || dog.render.prevPoseIdx == 1) 0.04f else 0.11f
-            dog.render.poseBlend = min(1f, dog.render.poseBlend + dt / blendDur)
-        }
-
-        val targetHMult = when (targetPose) {
-            4 -> 0.82f
-            3 -> 0.84f
-            1 -> 0.94f
-            else -> 1.0f
-        }
-        val hAlpha = (1f - exp(-10f * dt)).coerceIn(0f, 1f)
-        dog.render.smoothPoseHeightMult += (targetHMult - dog.render.smoothPoseHeightMult) * hAlpha
+        dog.render.landSquash *= exp(-12f * dt)
 
         val rawTilt = when {
             dog.render.bedPulling -> {
@@ -529,73 +609,13 @@ class DogPackVisualController : CharacterVisualController {
                 12f - tugCycle * 9f
             }
             dog.render.action == DogAction.JUMP -> dog.render.bodyPitchDeg
-            dog.render.action == DogAction.DIG -> 9f + sin(dog.render.digPhase) * 5.5f
-            dog.render.action == DogAction.RUN -> sin(dog.render.stridePhase) * 3.0f
-            dog.render.action == DogAction.WALK || dog.render.action == DogAction.DRAG_BED -> sin(dog.render.stridePhase) * 1.4f
             dog.render.action == DogAction.PEE -> -6f * dog.render.peeStreamProgress
             else -> 0f
         }
-        dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * (1f - exp(-12f * dt)).coerceIn(0f, 1f)
-        dog.render.landSquash *= exp(-12f * dt)
+        dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * kinAlpha
 
-        // Drive continuous 300-frame (20x15) sprite atlas index with smooth state crossfading
-        val currentFaceSign = if (dog.render.turnProgress < 0.999f) {
-            if (dog.render.turnStartFacing >= 0f) 1f else -1f
-        } else {
-            if (dog.render.facing >= 0f) 1f else -1f
-        }
-
-        val newBand: Int
-        val newFrameIdx: Int
-        when {
-            dog.render.turnProgress < 0.999f -> {
-                newBand = 3
-                newFrameIdx = 160 + (dog.render.turnProgress.coerceIn(0f, 1f) * 59.99f).toInt().coerceIn(0, 59)
-            }
-            dog.render.action == DogAction.SLEEP -> {
-                newBand = 5
-                val u = (((dog.render.sleepBreathPhase / 6.283185f) % 1f) + 1f) % 1f
-                newFrameIdx = 260 + (u * 40f).toInt().coerceIn(0, 39)
-            }
-            dog.render.bedPulling || dog.render.action == DogAction.PLAY_BOW ||
-                dog.render.action == DogAction.DIG || dog.render.action == DogAction.CHEW_BONE -> {
-                newBand = 4
-                val phaseSrc = when {
-                    dog.render.bedPulling -> dog.render.bedPullPhase
-                    dog.render.action == DogAction.DIG -> (dog.render.digPhase / 6.283185f)
-                    dog.render.action == DogAction.CHEW_BONE -> (dog.render.chewPhase / 6.283185f)
-                    else -> (dog.render.tailPhase / 6.283185f)
-                }
-                val u = ((phaseSrc % 1f) + 1f) % 1f
-                newFrameIdx = 220 + (u * 40f).toInt().coerceIn(0, 39)
-            }
-            dog.render.action == DogAction.RUN || dog.render.action == DogAction.JUMP -> {
-                newBand = 2
-                val u = (((dog.render.stridePhase / 6.283185f) % 1f) + 1f) % 1f
-                newFrameIdx = 80 + (u * 80f).toInt().coerceIn(0, 79)
-            }
-            dog.render.currentPoseIdx == 1 || dog.render.action == DogAction.WALK ||
-                (dog.render.action == DogAction.DRAG_BED && absVx > lastBaseUnit * 0.2f) -> {
-                newBand = 1
-                val u = (((dog.render.stridePhase / 6.283185f) % 1f) + 1f) % 1f
-                newFrameIdx = (u * 80f).toInt().coerceIn(0, 79)
-            }
-            else -> {
-                newBand = 0
-                newFrameIdx = 0
-            }
-        }
-
-        if (newBand != dog.render.animBand) {
-            dog.render.prevAtlasFrameIdx = dog.render.atlasFrameIdx
-            dog.render.prevAtlasFaceSign = currentFaceSign
-            dog.render.animBand = newBand
-            dog.render.atlasBandBlend = 0f
-        }
-        if (dog.render.atlasBandBlend < 1f) {
-            dog.render.atlasBandBlend = min(1f, dog.render.atlasBandBlend + dt / 0.14f)
-        }
-        dog.render.atlasFrameIdx = newFrameIdx
+        // Update exact world muzzle coordinates so balls, plush toys & tug ropes lock to jaws!
+        renderer.computeMouthWorldPosition(dog.render, lastBaseUnit)
     }
 
     private fun setDogFacing(dog: DogAgent, newFacing: Float, force: Boolean = false) {
@@ -1122,15 +1142,16 @@ class DogPackVisualController : CharacterVisualController {
 
         setDogFacing(dog, if (hole.x >= dog.render.x) 1f else -1f, force = true)
         dog.render.action = DogAction.DIG
-        dog.render.digPhase += dt * 15f
-        dog.render.headPitchDeg = 32f
-        dog.render.jawOpen = 0.25f
+        dog.render.digPhase += dt * 13.5f
+        dog.render.headPitchDeg = 28f
+        dog.render.jawOpen = 0.24f
         hole.depth = min(1f, hole.depth + dt * 0.24f)
         hole.idleTimer = 0f
 
         dog.clodCooldown -= dt
-        if (dog.clodCooldown <= 0f) {
-            dog.clodCooldown = 0.14f
+        val rakePeak = sin(dog.render.digPhase) > 0.82f || sin(dog.render.digPhase + 3.1415927f) > 0.82f
+        if (rakePeak && dog.clodCooldown <= 0f) {
+            dog.clodCooldown = 0.11f
             spawnClod(hole.x, floorY, -dog.render.facing)
         }
 
@@ -1246,15 +1267,40 @@ class DogPackVisualController : CharacterVisualController {
             return
         }
 
+        // Play with an active toy or spawn a fresh Tennis Ball / Rope Tug / Squeaky Plush!
+        val freeToy = findAvailableToy(dog.index)
+        if (freeToy >= 0 && r < 0.42f) {
+            assignToyMission(dog, freeToy)
+            return
+        }
+        if (freeToy < 0 && toySpawnCooldown <= 0f && r < 0.36f) {
+            val chosen = ToyType.values()[nextToyCycle % 3]
+            nextToyCycle = (nextToyCycle + 1) % 3
+            val spawned = spawnToy(w * (0.25f + Random.nextFloat() * 0.50f), floorY - lastBaseUnit * 0.8f, chosen)
+            if (spawned >= 0) {
+                toySpawnCooldown = 14f
+                assignToyMission(dog, spawned)
+                return
+            }
+        }
+
+        // Playful expressive barking (jaw hinge + stomach pull-in!)
+        if (r < 0.44f) {
+            dog.mission = DogMission.BARK_PLAY
+            dog.missionTimer = 2.4f
+            dog.triggerBarkBurst(Random.nextInt(2, 4))
+            return
+        }
+
         // Dig a hole & look for a buried bone
-        if (r < 0.48f) {
+        if (r < 0.56f) {
             assignDigMission(dog, w, floorY)
             return
         }
 
         // Direct social interaction with an active packmate (greet-sniff, play-wrestle, or chase!)
         val mateIdx = pickPlaymateIndex(dog.index)
-        if (mateIdx >= 0 && r < 0.80f) {
+        if (mateIdx >= 0 && r < 0.82f) {
             dog.chaseMateIndex = mateIdx
             val sub = Random.nextFloat()
             dog.mission = when {
@@ -1266,7 +1312,7 @@ class DogPackVisualController : CharacterVisualController {
             return
         }
 
-        if (r < 0.86f) {
+        if (r < 0.88f) {
             dog.mission = DogMission.JUMP_PLAY
             dog.targetX = w * (0.14f + Random.nextFloat() * 0.72f)
             dog.missionTimer = 3.2f + Random.nextFloat() * 2.5f
@@ -1274,6 +1320,272 @@ class DogPackVisualController : CharacterVisualController {
         }
 
         assignRoamMission(dog, w, runFast = Random.nextFloat() < 0.4f)
+    }
+
+    private fun updateBarkPlay(dog: DogAgent, w: Float) {
+        val mateIdx = pickPlaymateIndex(dog.index)
+        if (mateIdx >= 0) {
+            setDogFacing(dog, if (agents[mateIdx].render.x >= dog.render.x) 1f else -1f)
+        }
+        dog.desiredVx = 0f
+        dog.render.action = DogAction.BARK
+        if (dog.barkRemaining <= 0 && dog.missionTimer <= 0f) {
+            assignRoamMission(dog, w, runFast = false)
+        }
+    }
+
+    private fun updateChaseToy(dog: DogAgent, dt: Float, w: Float) {
+        val toy = toys.getOrNull(dog.toyIndex)
+        if (toy == null || !toy.active || dog.missionTimer <= 0f) {
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        if (toy.type == ToyType.ROPE_TUG && toy.holderIdxA >= 0 && toy.holderIdxA != dog.index && toy.holderIdxB < 0) {
+            // Join tug-of-war on opposite end of the rope!
+            val holder = agents.getOrNull(toy.holderIdxA)
+            if (holder != null && holder.active) {
+                val grabX = holder.render.x + holder.render.facing * lastBaseUnit * 1.45f
+                val dist = grabX - dog.render.x
+                if (abs(dist) > lastBaseUnit * 0.40f) {
+                    val dir = if (dist >= 0f) 1f else -1f
+                    steerDog(dog, dir, lastBaseUnit * 4.2f, DogAction.RUN)
+                    dog.render.jawOpen = 0.55f
+                    return
+                }
+                toy.holderIdxB = dog.index
+                dog.mission = DogMission.TUG_WAR
+                dog.missionTimer = 5.5f + Random.nextFloat() * 2.5f
+                holder.mission = DogMission.TUG_WAR
+                holder.toyIndex = dog.toyIndex
+                holder.missionTimer = dog.missionTimer
+                holder.triggerBarkBurst(2)
+                return
+            }
+        }
+
+        val dist = toy.x - dog.render.x
+        if (abs(dist) > lastBaseUnit * 0.65f) {
+            val dir = if (dist >= 0f) 1f else -1f
+            steerDog(dog, dir, lastBaseUnit * 4.5f, if (dog.onGround) DogAction.RUN else DogAction.JUMP)
+            dog.render.jawOpen = if (abs(dist) < lastBaseUnit * 1.8f) 0.72f else 0.35f
+            if (toy.y < dog.render.y - lastBaseUnit * 0.65f && dog.onGround && abs(dist) < lastBaseUnit * 1.5f) {
+                dog.onGround = false
+                dog.vy = -lastBaseUnit * 7.8f
+            }
+        } else {
+            // Grab toy in mouth!
+            toy.holderIdxA = dog.index
+            toy.holderIdxB = -1
+            toy.vx = 0f
+            toy.vy = 0f
+            toy.squeakFlash = 1f
+            dog.render.holdingToy = true
+            dog.render.heldToyType = toy.type
+            dog.mission = DogMission.CARRY_TOY
+            dog.targetX = findUnoccupiedX(w, dog.index, lastBaseUnit * 2.0f)
+            dog.missionTimer = 4.5f + Random.nextFloat() * 2.5f
+            // If it's a rope tug and another dog is idle/roaming, invite them to tug!
+            if (toy.type == ToyType.ROPE_TUG) {
+                val mateIdx = pickPlaymateIndex(dog.index)
+                if (mateIdx >= 0) {
+                    val m = agents[mateIdx]
+                    if (m.mission == DogMission.ROAM || m.mission == DogMission.BARK_PLAY) {
+                        m.toyIndex = dog.toyIndex
+                        m.mission = DogMission.CHASE_TOY
+                        m.missionTimer = 8f
+                    }
+                }
+            }
+        }
+        val _uDt = dt
+    }
+
+    private fun updateCarryToy(dog: DogAgent, dt: Float, w: Float) {
+        val toy = toys.getOrNull(dog.toyIndex)
+        if (toy == null || !toy.active || toy.holderIdxA != dog.index) {
+            dog.render.holdingToy = false
+            assignRoamMission(dog, w, runFast = false)
+            return
+        }
+        dog.render.holdingToy = true
+        dog.render.heldToyType = toy.type
+        dog.render.jawOpen = 0.28f
+        if (toy.type == ToyType.SQUEAKY_PLUSH) {
+            dog.render.digPhase += dt * 11f
+            if (Random.nextFloat() < 0.04f) toy.squeakFlash = 1f
+        }
+
+        val dist = dog.targetX - dog.render.x
+        if (abs(dist) > lastBaseUnit * 0.45f) {
+            val dir = if (dist >= 0f) 1f else -1f
+            steerDog(dog, dir, lastBaseUnit * 2.9f, DogAction.CARRY_TOY)
+        } else {
+            dog.desiredVx = 0f
+            dog.render.action = DogAction.PLAY_BOW
+        }
+
+        if (dog.missionTimer <= 0f) {
+            // Toss the toy back across the floor!
+            toy.holderIdxA = -1
+            dog.render.holdingToy = false
+            dog.render.jawOpen = 0.65f
+            toy.vx = dog.render.facing * lastBaseUnit * (4.2f + Random.nextFloat() * 2.2f)
+            toy.vy = -lastBaseUnit * (5.2f + Random.nextFloat() * 2.0f)
+            toy.idleTimer = 0f
+            dog.triggerBarkBurst(2)
+            assignRoamMission(dog, w, runFast = false)
+        }
+    }
+
+    private fun updateTugWar(dog: DogAgent, dt: Float, w: Float) {
+        val toy = toys.getOrNull(dog.toyIndex)
+        if (toy == null || !toy.active || toy.type != ToyType.ROPE_TUG ||
+            (toy.holderIdxA != dog.index && toy.holderIdxB != dog.index) || dog.missionTimer <= 0f
+        ) {
+            if (toy != null) {
+                if (toy.holderIdxA == dog.index) toy.holderIdxA = -1
+                if (toy.holderIdxB == dog.index) toy.holderIdxB = -1
+            }
+            dog.render.holdingToy = false
+            assignRoamMission(dog, w, runFast = true)
+            return
+        }
+
+        val otherIdx = if (toy.holderIdxA == dog.index) toy.holderIdxB else toy.holderIdxA
+        val other = agents.getOrNull(otherIdx)
+        if (other == null || !other.active || other.mission != DogMission.TUG_WAR) {
+            toy.holderIdxA = dog.index
+            toy.holderIdxB = -1
+            dog.mission = DogMission.CARRY_TOY
+            dog.missionTimer = 3.5f
+            return
+        }
+
+        val dirToOther = if (other.render.x >= dog.render.x) 1f else -1f
+        setDogFacing(dog, dirToOther, force = true)
+        dog.render.action = DogAction.TUG_WAR
+        dog.render.holdingToy = true
+        dog.render.heldToyType = ToyType.ROPE_TUG
+        dog.render.jawOpen = 0.28f
+        dog.render.digPhase += dt * 9f
+
+        // Maintain natural braced tug separation (~1.6 * baseUnit between muzzles)
+        val pullOsc = sin(toy.tugPullPhase * 3.8f) * lastBaseUnit * 0.25f
+        val idealDist = lastBaseUnit * 1.95f
+        val dx = abs(other.render.x - dog.render.x)
+        val adjust = (dx - idealDist) * 2.2f
+        dog.desiredVx = dirToOther * adjust + (if (toy.holderIdxA == dog.index) pullOsc else pullOsc * 0.8f)
+    }
+
+    private fun updateToys(dt: Float, w: Float, floorY: Float) {
+        val gravity = lastBaseUnit * 24f
+        for (toy in toys) {
+            if (!toy.active) continue
+            toy.squeakFlash = max(0f, toy.squeakFlash - dt * 2.2f)
+            toy.tugPullPhase += dt
+
+            val holderA = if (toy.holderIdxA >= 0) agents.getOrNull(toy.holderIdxA)?.takeIf { it.active } else null
+            val holderB = if (toy.holderIdxB >= 0) agents.getOrNull(toy.holderIdxB)?.takeIf { it.active } else null
+            if (holderA == null) toy.holderIdxA = -1
+            if (holderB == null) toy.holderIdxB = -1
+
+            if (toy.type == ToyType.ROPE_TUG && holderA != null && holderB != null) {
+                toy.endAx = holderA.render.mouthWorldX
+                toy.endAy = holderA.render.mouthWorldY
+                toy.endBx = holderB.render.mouthWorldX
+                toy.endBy = holderB.render.mouthWorldY
+                toy.x = (toy.endAx + toy.endBx) * 0.5f
+                toy.y = (toy.endAy + toy.endBy) * 0.5f
+                toy.idleTimer = 0f
+                continue
+            } else if (holderA != null) {
+                toy.x = holderA.render.mouthWorldX
+                toy.y = holderA.render.mouthWorldY
+                toy.endAx = toy.x
+                toy.endAy = toy.y
+                toy.endBx = toy.x - holderA.render.facing * lastBaseUnit * 0.55f
+                toy.endBy = floorY - lastBaseUnit * 0.08f
+                toy.idleTimer = 0f
+                continue
+            }
+
+            // Free floor/air physics (gravity + bounce + tilt roll)
+            toy.idleTimer += dt
+            val radius = lastBaseUnit * (if (toy.type == ToyType.TENNIS_BALL) 0.21f else 0.16f)
+            val tiltAccel = CompanionRuntimeBus.phoneTiltX * lastBaseUnit * 5.2f
+            toy.vx += tiltAccel * dt
+            toy.vy += gravity * dt
+            toy.x += toy.vx * dt
+            toy.y += toy.vy * dt
+
+            if (toy.y >= floorY - radius) {
+                toy.y = floorY - radius
+                if (abs(toy.vy) > lastBaseUnit * 1.1f) {
+                    toy.vy = -toy.vy * (if (toy.type == ToyType.TENNIS_BALL) 0.66f else 0.35f)
+                } else {
+                    toy.vy = 0f
+                }
+                toy.vx *= exp(-1.8f * dt)
+            }
+
+            if (toy.x < w * 0.08f) {
+                toy.x = w * 0.08f
+                toy.vx = abs(toy.vx) * 0.72f
+            } else if (toy.x > w * 0.92f) {
+                toy.x = w * 0.92f
+                toy.vx = -abs(toy.vx) * 0.72f
+            }
+
+            toy.rotationDeg = (toy.rotationDeg + (toy.vx / radius.coerceAtLeast(1f)) * 57.3f * dt) % 360f
+            if (toy.type == ToyType.ROPE_TUG) {
+                toy.endAx = toy.x - lastBaseUnit * 0.38f
+                toy.endAy = toy.y
+                toy.endBx = toy.x + lastBaseUnit * 0.38f
+                toy.endBy = toy.y
+            }
+
+            if (toy.idleTimer > 26f) {
+                toy.active = false
+            }
+        }
+    }
+
+    private fun spawnToy(x: Float, y: Float, type: ToyType): Int {
+        for (i in toys.indices) {
+            if (!toys[i].active) {
+                val t = toys[i]
+                t.active = true
+                t.type = type
+                t.x = x
+                t.y = y
+                t.vx = (if (Random.nextBoolean()) 1f else -1f) * lastBaseUnit * 3.0f
+                t.vy = -lastBaseUnit * 3.8f
+                t.rotationDeg = 0f
+                t.holderIdxA = -1
+                t.holderIdxB = -1
+                t.squeakFlash = 0f
+                t.tugPullPhase = 0f
+                t.idleTimer = 0f
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun findAvailableToy(selfIdx: Int): Int {
+        for (i in toys.indices) {
+            val t = toys[i]
+            if (!t.active) continue
+            if (t.type == ToyType.ROPE_TUG && t.holderIdxB < 0 && t.holderIdxA != selfIdx) return i
+            if (t.holderIdxA < 0 && t.holderIdxB < 0) return i
+        }
+        return -1
+    }
+
+    private fun assignToyMission(dog: DogAgent, toyIdx: Int) {
+        dog.toyIndex = toyIdx
+        dog.mission = DogMission.CHASE_TOY
+        dog.missionTimer = 6.5f + Random.nextFloat() * 2.5f
     }
 
     private fun assignRoamMission(dog: DogAgent, w: Float, runFast: Boolean) {
