@@ -689,6 +689,71 @@ class Mesh3DBuilder {
     }
 
     /**
+     * Adds a seamless closed elliptical torus ring (used for plush dog bed bolsters),
+     * welding both seam ends cleanly for zero faceted gaps.
+     */
+    fun addTorusRing(
+        cx: Float,
+        cy: Float,
+        cz: Float,
+        majorRx: Float,
+        majorRz: Float,
+        minorR: Float,
+        majorSegments: Int = 36,
+        minorSegments: Int = 16,
+        frontNotchDepth: Float = 0.065f,
+        colorFn: (x: Float, y: Float, z: Float, out: FloatArray) -> Unit
+    ) {
+        val startVertex = floatCount / STRIDE_FLOATS
+        val startIndex = indexCount
+        val ringStride = minorSegments + 1
+
+        for (i in 0..majorSegments) {
+            val u = i.toFloat() / majorSegments
+            val a = u * (2f * PI.toFloat())
+            val cosA = cos(a)
+            val sinA = sin(a)
+
+            val ringCx = cx + majorRx * cosA
+            val ringCz = cz + majorRz * sinA
+            // Smooth entry dip at front (+Z, where sinA > 0)
+            val frontFactor = ((sinA - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            val dip = frontFactor * frontFactor * frontNotchDepth
+            val ringCy = cy - dip
+            val localMinorY = minorR * (1f - dip * 1.6f).coerceAtLeast(0.65f)
+
+            for (j in 0..minorSegments) {
+                val b = (j.toFloat() / minorSegments) * (2f * PI.toFloat())
+                val cosB = cos(b)
+                val sinB = sin(b)
+
+                val px = ringCx + minorR * cosB * cosA
+                val py = ringCy + localMinorY * sinB
+                val pz = ringCz + minorR * cosB * sinA
+
+                val nx = cosB * cosA
+                val ny = sinB
+                val nz = cosB * sinA
+
+                colorScratch[0] = 1f; colorScratch[1] = 1f; colorScratch[2] = 1f; colorScratch[3] = 1f
+                colorFn(px, py, pz, colorScratch)
+                addVertex(px, py, pz, nx, ny, nz, colorScratch[0], colorScratch[1], colorScratch[2], colorScratch[3])
+            }
+        }
+
+        for (i in 0 until majorSegments) {
+            for (j in 0 until minorSegments) {
+                val a = startVertex + i * ringStride + j
+                val b = a + ringStride
+                val c = b + 1
+                val d = a + 1
+                addQuad(a, b, c, d)
+            }
+        }
+        val _unused = startIndex
+    }
+
+    /**
      * Uploads current accumulated vertices and indices to OpenGL ES 3.0 VAO/VBO/IBO.
      */
     fun buildGpuMesh(): GpuMesh {

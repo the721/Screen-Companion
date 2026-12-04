@@ -153,31 +153,31 @@ class Stage3DShaders {
                 vec3 backRimDir = normalize(vec3(0.20, 0.58, -0.79));
 
                 float keyWrap = dot(n, keyDir) * 0.5 + 0.5;
-                float keyDiff = pow(clamp(keyWrap, 0.0, 1.0), 1.35);
+                float keyDiff = pow(clamp(keyWrap, 0.0, 1.0), 1.52);
                 float fillDiff = max(dot(n, fillDir), 0.0);
-                float backBounce = max(dot(n, backRimDir), 0.0) * 0.25;
+                float backBounce = max(dot(n, backRimDir), 0.0) * 0.22;
 
-                vec3 skyAmb = vec3(0.46, 0.52, 0.62);
-                vec3 groundAmb = vec3(0.24, 0.22, 0.21);
-                vec3 hemiAmb = mix(groundAmb, skyAmb, n.y * 0.5 + 0.5) * 0.52;
+                vec3 skyAmb = vec3(0.40, 0.46, 0.56);
+                vec3 groundAmb = vec3(0.18, 0.17, 0.16);
+                vec3 hemiAmb = mix(groundAmb, skyAmb, n.y * 0.5 + 0.5) * 0.36;
 
                 vec3 lightAccum = hemiAmb
-                    + vec3(1.00, 0.97, 0.92) * (keyDiff * 0.86)
-                    + vec3(0.55, 0.66, 0.80) * (fillDiff * 0.34)
+                    + vec3(1.00, 0.97, 0.92) * (keyDiff * 0.84)
+                    + vec3(0.55, 0.66, 0.80) * (fillDiff * 0.26)
                     + vec3(0.85, 0.90, 0.98) * backBounce;
 
                 vec3 halfVec = normalize(keyDir + v);
                 float spec = pow(max(dot(n, halfVec), 0.0), max(uSpecPower, 2.0)) * uSpecStrength;
 
-                float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.5);
+                float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.8);
                 vec3 rim = vec3(0.92, 0.95, 1.00) * (fresnel * uRimStrength);
 
                 float ao = clamp(vColor.a, 0.35, 1.0);
                 vec3 baseColor = vColor.rgb * uTint;
                 vec3 lit = baseColor * lightAccum * ao + vec3(spec) + rim * (0.45 + 0.55 * ao);
 
-                // Soft filmic tone-curve to keep glossy white & cherry red crisp without clipping
-                lit = lit / (lit + vec3(0.22)) * 1.18;
+                // Contrast-preserving highlight shoulder keeps darks rich and reds deeply saturated
+                lit = clamp(lit / (vec3(0.86) + lit * 0.28), 0.0, 1.0);
 
                 float a = clamp(uAlpha, 0.0, 1.0);
                 fragColor = vec4(lit * a, a);

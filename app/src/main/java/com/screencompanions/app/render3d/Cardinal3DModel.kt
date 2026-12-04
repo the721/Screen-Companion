@@ -230,9 +230,9 @@ class Cardinal3DModel {
     }
 
     companion object {
-        private const val CHERRY_R = 0.84f
-        private const val CHERRY_G = 0.10f
-        private const val CHERRY_B = 0.15f
+        private const val CHERRY_R = 0.82f
+        private const val CHERRY_G = 0.07f
+        private const val CHERRY_B = 0.11f
 
         private const val WHITE_R = 0.96f
         private const val WHITE_G = 0.97f
@@ -263,10 +263,10 @@ class Cardinal3DModel {
                 LoftStation(0f, 0.022f, -0.740f, 0.014f, 0.020f, power = 2.0f)
             )
 
-            builder.addLoftedProfile(stations, radialSegments = 28, closedFront = true, closedBack = true) { _, _, _, _, y, z, out ->
-                val sinThetaApprox = y
+            builder.addLoftedProfile(stations, radialSegments = 28, closedFront = true, closedBack = true) { _, _, thetaRad, _, y, z, out ->
+                val vNorm = sin(thetaRad)
                 // Dark cooling air intakes on lower nose cowl sides
-                if (z > 0.455f && y < 0.055f && y > -0.025f) {
+                if (z > 0.455f && vNorm in -0.25f..0.45f) {
                     out[0] = DARK_R; out[1] = DARK_G; out[2] = DARK_B; out[3] = 0.65f
                     return@addLoftedProfile
                 }
@@ -280,22 +280,22 @@ class Cardinal3DModel {
                 }
 
                 // Upper fuselage: cherry red cowl + roof + dorsal spine down into white tailcone
-                val redBoundaryY = when {
-                    z > 0.15f -> 0.006f
-                    z > -0.20f -> 0.015f
-                    else -> 0.036f
+                val redBoundaryNorm = when {
+                    z > 0.15f -> 0.02f
+                    z > -0.20f -> 0.06f
+                    else -> 0.28f
                 }
 
                 // Classic 1973 Cardinal parallel cherry-red cheatline stripes along white lower belly
-                val stripe1 = abs(sinThetaApprox - (redBoundaryY - 0.032f)) < 0.011f && z in -0.58f..0.44f
-                val stripe2 = abs(sinThetaApprox - (redBoundaryY - 0.056f)) < 0.008f && z in -0.48f..0.38f
+                val stripe1 = abs(vNorm - (redBoundaryNorm - 0.18f)) < 0.055f && z in -0.60f..0.47f
+                val stripe2 = abs(vNorm - (redBoundaryNorm - 0.34f)) < 0.042f && z in -0.50f..0.42f
 
-                if (sinThetaApprox >= redBoundaryY || stripe1 || stripe2) {
+                if (vNorm >= redBoundaryNorm || stripe1 || stripe2) {
                     out[0] = CHERRY_R; out[1] = CHERRY_G; out[2] = CHERRY_B
-                    out[3] = if (sinThetaApprox < -0.06f) 0.85f else 1.0f
+                    out[3] = if (vNorm < -0.45f) 0.85f else 1.0f
                 } else {
                     out[0] = WHITE_R; out[1] = WHITE_G; out[2] = WHITE_B
-                    out[3] = if (sinThetaApprox < -0.08f) 0.84f else 0.98f
+                    out[3] = if (vNorm < -0.55f) 0.84f else 0.98f
                 }
             }
 
@@ -440,8 +440,8 @@ class Cardinal3DModel {
             // Two sculpted, pitch-twisted prop blades extending +Y and -Y (zero painted static prop on airframe!)
             for (bladeSign in floatArrayOf(1f, -1f)) {
                 builder.addTaperedSegment(
-                    0f, bladeSign * 0.045f, 0.012f, 0.016f, 0.012f,
-                    0f, bladeSign * 0.325f, 0.018f, 0.024f, 0.007f,
+                    0f, bladeSign * 0.045f, 0.012f, 0.022f, 0.014f,
+                    0f, bladeSign * 0.340f, 0.020f, 0.032f, 0.008f,
                     segments = 14, rings = 6, capStart = true, capEnd = true
                 ) { u, _, _, _, _, out ->
                     if (u > 0.86f) {

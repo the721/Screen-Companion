@@ -114,9 +114,9 @@ class Dog3DPackModel {
     ) {
         if (bed.visible && bed.alpha > 0.01f) {
             val wx = bed.xPx - screenW * 0.5f
-            val wy = screenH * 0.5f - bed.groundYPx
+            val wy = screenH * 0.5f - bed.groundYPx + 12f * density
             val wz = bed.depthZ * 70f
-            val bedScale = 92f * density * bed.scale
+            val bedScale = 86f * density * bed.scale
 
             renderGroundShadow(
                 shaders, softDisc, viewProjMatrix,
@@ -145,7 +145,7 @@ class Dog3DPackModel {
 
         if (bed.boneVisible && bed.alpha > 0.01f) {
             val bwx = bed.boneXPx - screenW * 0.5f
-            val bwy = screenH * 0.5f - bed.boneYPx
+            val bwy = screenH * 0.5f - bed.boneYPx + 12f * density
             val bwz = bed.boneDepthZ * 70f
             val boneScale = 44f * density * bed.boneScale
 
@@ -193,7 +193,7 @@ class Dog3DPackModel {
 
         val modelScale = 84f * density * dog.scale * spec.sizeScale
         val wx = dog.xPx - screenW * 0.5f
-        val groundWy = screenH * 0.5f - dog.groundYPx
+        val groundWy = screenH * 0.5f - dog.groundYPx + 12f * density
         val wz = dog.depthZ * 70f
 
         val sleep = dog.sleepFactor.coerceIn(0f, 1f)
@@ -305,12 +305,12 @@ class Dog3DPackModel {
             submitLitMesh(shaders, viewProjMatrix, limbLowerMatrix, rig.eyelids)
         }
 
-        // Left & Right articulated ears
+        // Left & Right articulated ears seated cleanly into cranium contour
         val earBounce = sin(gait * 2f) * 8f * speed * (1f - sleep)
         val earForward = (dog.earPerk - 0.5f) * 14f - sleep * 12f
-        val earPivotY = if (spec.uprightEars) 0.125f else 0.085f
+        val earPivotY = if (spec.uprightEars) 0.105f else 0.072f
         val earPivotZ = 0.005f
-        val earPivotX = if (spec.broadHead) 0.105f else 0.088f
+        val earPivotX = if (spec.broadHead) 0.092f else 0.076f
 
         // Left ear (+X)
         Matrix.setIdentityM(subMatrix, 0)
@@ -520,11 +520,11 @@ class Dog3DPackModel {
                 breedId = Dog3DBreed.GREY_DANE,
                 sizeScale = 1.16f,
                 legLengthMul = 1.15f,
-                coatR = 0.37f, coatG = 0.42f, coatB = 0.49f,
-                secondaryR = 0.80f, secondaryG = 0.51f, secondaryB = 0.28f,
+                coatR = 0.33f, coatG = 0.38f, coatB = 0.45f,
+                secondaryR = 0.76f, secondaryG = 0.44f, secondaryB = 0.20f,
                 whiteR = 0.90f, whiteG = 0.91f, whiteB = 0.94f,
-                collarR = 0.16f, collarG = 0.20f, collarB = 0.28f,
-                tagR = 0.28f, tagG = 0.88f, tagB = 0.74f,
+                collarR = 0.14f, collarG = 0.18f, collarB = 0.26f,
+                tagR = 0.26f, tagG = 0.88f, tagB = 0.74f,
                 hasRuff = false,
                 hasMask = false,
                 hasTanPoints = true,
@@ -534,16 +534,16 @@ class Dog3DPackModel {
                 tailTipWhite = false,
                 plushFactor = 0.1f
             ),
-            // 1: Black Great Dane (glossy slate-black + narrow white chest stripe, cherry-red collar)
+            // 1: Black Great Dane (rich glossy charcoal-black + narrow white chest stripe, cherry-red collar)
             Dog3DBreedSpec(
                 breedId = Dog3DBreed.BLACK_DANE,
                 sizeScale = 1.22f,
                 legLengthMul = 1.18f,
-                coatR = 0.14f, coatG = 0.15f, coatB = 0.18f,
-                secondaryR = 0.18f, secondaryG = 0.19f, secondaryB = 0.22f,
+                coatR = 0.09f, coatG = 0.10f, coatB = 0.12f,
+                secondaryR = 0.13f, secondaryG = 0.14f, secondaryB = 0.17f,
                 whiteR = 0.96f, whiteG = 0.97f, whiteB = 0.99f,
-                collarR = 0.84f, collarG = 0.12f, collarB = 0.16f,
-                tagR = 0.92f, tagG = 0.78f, tagB = 0.30f,
+                collarR = 0.84f, collarG = 0.11f, collarB = 0.15f,
+                tagR = 0.92f, tagG = 0.76f, tagB = 0.28f,
                 hasRuff = false,
                 hasMask = false,
                 hasTanPoints = false,
@@ -553,16 +553,16 @@ class Dog3DPackModel {
                 tailTipWhite = false,
                 plushFactor = 0.1f
             ),
-            // 2: Kangal Shepherd (oatmeal buff + cream ruff/legs + black muzzle mask + curled tail)
+            // 2: Kangal Shepherd (oatmeal buff + warm cream ruff/legs + blended black muzzle mask + curled tail)
             Dog3DBreedSpec(
                 breedId = Dog3DBreed.KANGAL,
                 sizeScale = 1.12f,
                 legLengthMul = 1.06f,
-                coatR = 0.80f, coatG = 0.67f, coatB = 0.47f,
-                secondaryR = 0.95f, secondaryG = 0.91f, secondaryB = 0.83f,
-                whiteR = 0.95f, whiteG = 0.92f, whiteB = 0.86f,
-                collarR = 0.50f, collarG = 0.30f, collarB = 0.16f,
-                tagR = 0.92f, tagG = 0.74f, tagB = 0.26f,
+                coatR = 0.72f, coatG = 0.56f, coatB = 0.36f,
+                secondaryR = 0.90f, secondaryG = 0.84f, secondaryB = 0.72f,
+                whiteR = 0.92f, whiteG = 0.88f, whiteB = 0.80f,
+                collarR = 0.48f, collarG = 0.28f, collarB = 0.14f,
+                tagR = 0.90f, tagG = 0.72f, tagB = 0.24f,
                 hasRuff = true,
                 hasMask = true,
                 hasTanPoints = false,
@@ -572,15 +572,15 @@ class Dog3DPackModel {
                 tailTipWhite = false,
                 plushFactor = 0.45f
             ),
-            // 3: Black Pit/Lab Mix (stocky compact black + small white chest tuft + cobalt-blue collar)
+            // 3: Black Pit/Lab Mix (stocky glossy charcoal-black + small white chest tuft + cobalt-blue collar)
             Dog3DBreedSpec(
                 breedId = Dog3DBreed.PIT_LAB,
                 sizeScale = 0.86f,
                 legLengthMul = 0.88f,
-                coatR = 0.14f, coatG = 0.15f, coatB = 0.19f,
-                secondaryR = 0.20f, secondaryG = 0.21f, secondaryB = 0.25f,
+                coatR = 0.09f, coatG = 0.10f, coatB = 0.12f,
+                secondaryR = 0.14f, secondaryG = 0.15f, secondaryB = 0.18f,
                 whiteR = 0.95f, whiteG = 0.96f, whiteB = 0.98f,
-                collarR = 0.16f, collarG = 0.48f, collarB = 0.90f,
+                collarR = 0.15f, collarG = 0.46f, collarB = 0.90f,
                 tagR = 0.84f, tagG = 0.88f, tagB = 0.94f,
                 hasRuff = false,
                 hasMask = false,
@@ -596,10 +596,10 @@ class Dog3DPackModel {
                 breedId = Dog3DBreed.BORDER_COLLIE,
                 sizeScale = 0.84f,
                 legLengthMul = 0.92f,
-                coatR = 0.36f, coatG = 0.20f, coatB = 0.14f,
-                secondaryR = 0.80f, secondaryG = 0.46f, secondaryB = 0.22f,
+                coatR = 0.29f, coatG = 0.15f, coatB = 0.10f,
+                secondaryR = 0.74f, secondaryG = 0.38f, secondaryB = 0.16f,
                 whiteR = 0.97f, whiteG = 0.98f, whiteB = 0.99f,
-                collarR = 0.18f, collarG = 0.62f, collarB = 0.38f,
+                collarR = 0.16f, collarG = 0.60f, collarB = 0.36f,
                 tagR = 0.96f, tagG = 0.76f, tagB = 0.24f,
                 hasRuff = true,
                 hasMask = false,
@@ -610,15 +610,15 @@ class Dog3DPackModel {
                 tailTipWhite = true,
                 plushFactor = 0.55f
             ),
-            // 5: Smooth/Medium-Fluff Golden-Fawn Chow Mix (golden-fawn + cream ruff + black mask + curled tail + silver bone tag)
+            // 5: Smooth/Medium-Fluff Golden-Fawn Chow Mix (rich golden-fawn + cream ruff + black mask + curled tail + silver bone tag)
             Dog3DBreedSpec(
                 breedId = Dog3DBreed.CHOW_MIX,
                 sizeScale = 0.88f,
                 legLengthMul = 0.86f,
-                coatR = 0.86f, coatG = 0.60f, coatB = 0.28f,
-                secondaryR = 0.96f, secondaryG = 0.86f, secondaryB = 0.60f,
-                whiteR = 0.97f, whiteG = 0.90f, whiteB = 0.72f,
-                collarR = 0.22f, collarG = 0.20f, collarB = 0.24f,
+                coatR = 0.78f, coatG = 0.47f, coatB = 0.18f,
+                secondaryR = 0.91f, secondaryG = 0.75f, secondaryB = 0.44f,
+                whiteR = 0.95f, whiteG = 0.86f, whiteB = 0.64f,
+                collarR = 0.20f, collarG = 0.18f, collarB = 0.22f,
                 tagR = 0.86f, tagG = 0.90f, tagB = 0.96f,
                 hasRuff = true,
                 hasMask = true,
@@ -736,17 +736,23 @@ class Dog3DPackModel {
                 }
                 out[3] = 1.0f
             }
-            // Muzzle bridge & upper chops
+            // Muzzle bridge & upper chops blended smoothly into cranium
             val muzzleW = if (spec.broadHead) 0.072f else 0.058f
-            val muzzleLen = if (spec.breedId == Dog3DBreed.CHOW_MIX) 0.195f else 0.235f
+            val muzzleLen = if (spec.breedId == Dog3DBreed.CHOW_MIX) 0.190f else 0.225f
             val muzzleStations = listOf(
-                LoftStation(0f, 0.004f, 0.09f, muzzleW * 1.15f, 0.068f),
-                LoftStation(0f, -0.002f, 0.15f, muzzleW, 0.056f),
-                LoftStation(0f, -0.008f, muzzleLen, muzzleW * 0.78f, 0.044f)
+                LoftStation(0f, 0.012f, 0.055f, craniumRx * 0.86f, 0.088f),
+                LoftStation(0f, 0.004f, 0.115f, muzzleW * 1.15f, 0.068f),
+                LoftStation(0f, -0.002f, 0.165f, muzzleW * 0.94f, 0.054f),
+                LoftStation(0f, -0.008f, muzzleLen, muzzleW * 0.74f, 0.042f)
             )
-            b.addLoftedProfile(muzzleStations, radialSegments = 16) { _, u, _, x, y, _, out ->
+            b.addLoftedProfile(muzzleStations, radialSegments = 18) { _, u, _, x, y, _, out ->
                 when {
-                    spec.hasMask -> { out[0] = 0.12f; out[1] = 0.11f; out[2] = 0.12f }
+                    spec.hasMask -> {
+                        val maskT = ((u - 0.12f) / 0.55f).coerceIn(0f, 1f)
+                        out[0] = spec.coatR + (0.10f - spec.coatR) * maskT
+                        out[1] = spec.coatG + (0.09f - spec.coatG) * maskT
+                        out[2] = spec.coatB + (0.10f - spec.coatB) * maskT
+                    }
                     spec.breedId == Dog3DBreed.BORDER_COLLIE && (u > 0.35f || abs(x) < 0.022f || y < -0.01f) -> {
                         out[0] = spec.whiteR; out[1] = spec.whiteG; out[2] = spec.whiteB
                     }
@@ -991,31 +997,25 @@ class Dog3DPackModel {
 
         private fun buildDogBed(b: Mesh3DBuilder): GpuMesh {
             // Soft quilted inner oatmeal-cream cushion
-            b.addEllipsoid(0f, -0.02f, 0f, 0.62f, 0.10f, 0.48f, rings = 10, sectors = 24) { lx, ly, lz, out ->
-                val quilt = 0.94f + 0.06f * sin(lx * 10f) * cos(lz * 10f)
-                out[0] = 0.89f * quilt; out[1] = 0.84f * quilt; out[2] = 0.75f * quilt
+            b.addEllipsoid(0f, -0.02f, 0f, 0.62f, 0.10f, 0.48f, rings = 12, sectors = 28) { lx, ly, lz, out ->
+                val quilt = 0.95f + 0.05f * sin(lx * 10f) * cos(lz * 10f)
+                out[0] = 0.88f * quilt; out[1] = 0.82f * quilt; out[2] = 0.71f * quilt
                 out[3] = if (ly < 0f) 0.72f else 0.96f
             }
-            // Plush outer bolster torus sculpted cleanly from ring of overlapping capsules / stations
-            val bolsterSegments = 28
-            for (s in 0 until bolsterSegments) {
-                val a0 = (s.toFloat() / bolsterSegments) * (2f * PI.toFloat())
-                val a1 = ((s + 1).toFloat() / bolsterSegments) * (2f * PI.toFloat())
-                val x0 = cos(a0) * 0.66f
-                val z0 = sin(a0) * 0.50f
-                val x1 = cos(a1) * 0.66f
-                val z1 = sin(a1) * 0.50f
-                // Slight lowered entry notch at front (+Z, angle near +PI/2)
-                val frontDip0 = if (z0 > 0.25f) 0.045f else 0.115f
-                val frontDip1 = if (z1 > 0.25f) 0.045f else 0.115f
-                b.addTaperedSegment(
-                    x0, frontDip0, z0, 0.135f, 0.135f,
-                    x1, frontDip1, z1, 0.135f, 0.135f,
-                    segments = 10, rings = 1, capStart = false, capEnd = false
-                ) { _, _, _, y, _, out ->
-                    out[0] = 0.27f; out[1] = 0.31f; out[2] = 0.38f
-                    out[3] = if (y < 0.03f) 0.72f else 0.98f
-                }
+            // Seamless welded outer plush bolster torus (no faceted cylinder seams)
+            b.addTorusRing(
+                cx = 0f,
+                cy = 0.10f,
+                cz = 0f,
+                majorRx = 0.64f,
+                majorRz = 0.49f,
+                minorR = 0.145f,
+                majorSegments = 36,
+                minorSegments = 16,
+                frontNotchDepth = 0.065f
+            ) { _, y, _, out ->
+                out[0] = 0.24f; out[1] = 0.28f; out[2] = 0.36f
+                out[3] = if (y < 0.02f) 0.72f else 0.98f
             }
             return b.buildGpuMesh()
         }
