@@ -133,6 +133,16 @@ class WinterIceClimbStoryEvent(
     private val flakeR = FloatArray(SNOW_COUNT)
     private val flakeSpeed = FloatArray(SNOW_COUNT)
     private val flakePhase = FloatArray(SNOW_COUNT)
+    private val iconPatchDepth = FloatArray(MAX_TRACKED_ICONS * ICON_PATCHES)
+
+    private val patchSnowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(245, 250, 253, 255)
+    }
+    private val patchUnderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(200, 186, 214, 240)
+    }
 
     private val dripActive = BooleanArray(DRIP_COUNT)
     private val dripX = FloatArray(DRIP_COUNT)
@@ -318,6 +328,7 @@ class WinterIceClimbStoryEvent(
         }
         for (i in 0 until DRIP_COUNT) dripActive[i] = false
         for (i in 0 until MAX_ZS) zAge[i] = -1f
+        for (i in iconPatchDepth.indices) iconPatchDepth[i] = 0f
     }
 
     override fun start(
@@ -357,6 +368,7 @@ class WinterIceClimbStoryEvent(
             flakeSpeed[i] = (48f + Random.nextFloat() * 64f) * d
             flakePhase[i] = Random.nextFloat() * 6.28f
         }
+        for (i in iconPatchDepth.indices) iconPatchDepth[i] = 0f
 
         bodyYawSpring.snap(0f)
         headYawSpring.snap(0f)
@@ -406,9 +418,10 @@ class WinterIceClimbStoryEvent(
 
         when (phase) {
             Phase.SNOW_AND_ICE_BUILD -> {
-                val p = (phaseElapsedSec / 10.5f).coerceIn(0f, 1f)
-                snowAccum = (p * 1.15f).coerceIn(0f, 1f)
-                iceWallGrowth = ((p - 0.18f) / 0.82f).coerceIn(0f, 1f)
+                val p = (phaseElapsedSec / 14.0f).coerceIn(0f, 1f)
+                val smoothP = p * p * (3f - 2f * p)
+                snowAccum = (smoothP * 1.08f).coerceIn(0f, 1f)
+                iceWallGrowth = ((p - 0.16f) / 0.84f).coerceIn(0f, 1f)
                 aceHidden = true
                 if (p >= 1f) {
                     advancePhase(Phase.APPROACH_FROM_DISTANCE)
@@ -607,12 +620,16 @@ class WinterIceClimbStoryEvent(
                     t < 15.0f -> {
                         val m = (t / 15.0f).coerceIn(0f, 1f)
                         snowAccum = (1f - m).coerceIn(0f, 1f)
+                        for (k in iconPatchDepth.indices) {
+                            iconPatchDepth[k] = min(iconPatchDepth[k], snowAccum)
+                        }
                         iceWallGrowth = (1f - m * 0.95f).coerceIn(0f, 1f)
                         meltWaterVolume = (m * 1.05f).coerceIn(0f, 1f)
                         spawnMeltDrips(metrics, d)
                     }
                     t < 28.0f -> {
                         snowAccum = 0f
+                        for (k in iconPatchDepth.indices) iconPatchDepth[k] = 0f
                         iceWallGrowth = 0f
                         val recede = ((t - 15.0f) / 13.0f).coerceIn(0f, 1f)
                         meltWaterVolume = (1f - recede).coerceIn(0f, 1f)
@@ -858,13 +875,52 @@ class WinterIceClimbStoryEvent(
         val snowActive = phase != Phase.MELT_AND_SLOSH_WATER
         val w = metrics.widthPx.toFloat().coerceAtLeast(320f * d)
         val windX = sin(totalElapsedSec * 0.45f) * 14f * d
+        val ledges = CompanionRuntimeBus.detectedLedges.value
+        val ledgeCount = min(ledges.size, MAX_TRACKED_ICONS)
         for (i in 0 until SNOW_COUNT) {
-            flakeY[i] += flakeSpeed[i] * dt
+            val prevY = flakeY[i]
+            val nextY = prevY + flakeSpeed[i] * dt
+            flakeY[i] = nextY
             flakeX[i] += (windX + sin(totalElapsedSec * 2.2f + flakePhase[i]) * 9f * d) * dt
-            if (flakeY[i] > floorY) {
+
+            var caughtOnIcon = false
+            if (snowActive && nextY > 0f && ledgeCount > 0) {
+                val fx = flakeX[i]
+                for (li in 0 until ledgeCount) {
+                    val ledge = ledges[li]
+                    if (ledge.isFloor) continue
+                    val r = ledge.bounds
+                    val catchY = r.top + 1.5f * d
+                    if (prevY <= catchY + 2f * d && nextY >= catchY - 2f * d &&
+                        fx >= r.left - 1.5f * d && fx <= r.right + 1.5f * d
+                    ) {
+                        val iw = (r.right - r.left).coerceAtLeast(16f * d)
+                        val rel = ((fx - r.left) / iw).coerceIn(0f, 0.999f)
+                        val slot = (rel * ICON_PATCHES).toInt().coerceIn(0, ICON_PATCHES - 1)
+                        val base = li * ICON_PATCHES
+                        iconPatchDepth[base + slot] = (iconPatchDepth[base + slot] + 0.085f).coerceAtMost(1f)
+                        if (slot > 0) {
+                            iconPatchDepth[base + slot - 1] = (iconPatchDepth[base + slot - 1] + 0.032f).coerceAtMost(1f)
+                        }
+                        if (slot + 1 < ICON_PATCHES) {
+                            iconPatchDepth[base + slot + 1] = (iconPatchDepth[base + slot + 1] + 0.032f).coerceAtMost(1f)
+                        }
+                        caughtOnIcon = true
+                        break
+                    }
+                }
+            }
+
+            if (caughtOnIcon || flakeY[i] > floorY) {
                 if (snowActive) {
                     flakeY[i] = -6f * d - Random.nextFloat() * 30f * d
-                    flakeX[i] = Random.nextFloat() * w
+                    // Mix uniform sky coverage with subtle steering so every icon catches gradual flakes
+                    flakeX[i] = if (ledgeCount > 0 && Random.nextFloat() < 0.28f) {
+                        val pick = ledges[Random.nextInt(ledgeCount)]
+                        pick.bounds.left + Random.nextFloat() * pick.bounds.width().coerceAtLeast(16f * d)
+                    } else {
+                        Random.nextFloat() * w
+                    }
                 }
             }
         }
@@ -926,10 +982,12 @@ class WinterIceClimbStoryEvent(
         iceFacetPaint.strokeWidth = (1.4f * u).coerceAtLeast(1.1f)
         waterCrestPaint.strokeWidth = (2.1f * u).coerceAtLeast(1.6f)
 
-        // 1. Snow accumulation on live icons & bottom floor drift
-        if (snowAccum > 0.02f) {
+        // 1. Snow accumulation on live icons (gradual flake-by-flake) & bottom floor drift
+        if (snowAccum > 0.005f) {
             drawIconSnowCaps(canvas, d)
-            drawBottomSnowDrift(canvas, w, d)
+            if (snowAccum > 0.02f) {
+                drawBottomSnowDrift(canvas, w, d)
+            }
         }
 
         // 2. Crystalline Ice Walls along BOTH screen edges (stopping below notification bar!)
@@ -1039,31 +1097,74 @@ class WinterIceClimbStoryEvent(
 
     private fun drawIconSnowCaps(canvas: Canvas, d: Float) {
         val ledges = CompanionRuntimeBus.detectedLedges.value
-        val thick = (7.2f * d * snowAccum).coerceAtLeast(1.8f)
+        val ledgeCount = min(ledges.size, MAX_TRACKED_ICONS)
         snowCrestPaint.strokeWidth = (1.55f * d).coerceAtLeast(1.1f)
         icicleHighlightPaint.strokeWidth = (0.95f * d).coerceAtLeast(0.8f)
 
-        for (i in ledges.indices) {
+        for (i in 0 until ledgeCount) {
             val l = ledges[i]
             if (l.isFloor) continue
             val r = l.bounds
             val iconW = (r.right - r.left).coerceAtLeast(24f * d)
+            val base = i * ICON_PATCHES
+            var sumDepth = 0f
+            var maxDepth = 0f
+            for (s in 0 until ICON_PATCHES) {
+                val pd = iconPatchDepth[base + s]
+                sumDepth += pd
+                if (pd > maxDepth) maxDepth = pd
+            }
+            if (maxDepth <= 0.008f) continue
+
+            val avgDepth = sumDepth / ICON_PATCHES.toFloat()
             val seed = ((r.left.toInt() * 31 + r.top.toInt()) and 255)
-            val leftX = r.left - 3.0f * d
-            val rightX = r.right + 3.0f * d
             val topY = r.top
+
+            // Phase A: Individual flake specks & tiny powdery micro-mounds appearing bit-by-bit!
+            val capRaw = ((avgDepth - 0.24f) / 0.76f).coerceIn(0f, 1f)
+            val capFactor = capRaw * capRaw * (3f - 2f * capRaw)
+            val patchFade = (1f - (capFactor - 0.55f) / 0.45f).coerceIn(0f, 1f)
+            if (patchFade > 0.03f) {
+                val spanStart = r.left + 2.5f * d
+                val spanW = (iconW - 5f * d).coerceAtLeast(12f * d)
+                for (s in 0 until ICON_PATCHES) {
+                    val pd = iconPatchDepth[base + s]
+                    if (pd <= 0.01f) continue
+                    val jSeed = ((seed + s * 37) and 15) - 7
+                    val px = spanStart + spanW * ((s + 0.5f) / ICON_PATCHES.toFloat()) + (jSeed * 0.28f * d)
+                    val rx = (1.25f + pd * 4.9f) * d
+                    val ry = (0.9f + pd * 2.8f) * d
+                    val pAlpha = ((165f + 85f * pd) * patchFade).toInt().coerceIn(0, 255)
+                    patchUnderPaint.alpha = (pAlpha * 0.75f).toInt().coerceIn(0, 255)
+                    canvas.drawOval(px - rx, topY - ry * 0.55f, px + rx, topY + ry * 0.75f, patchUnderPaint)
+                    patchSnowPaint.alpha = pAlpha
+                    canvas.drawOval(px - rx * 0.92f, topY - ry * 1.05f, px + rx * 0.92f, topY + ry * 0.45f, patchSnowPaint)
+                }
+            }
+
+            if (capFactor <= 0.02f) continue
+
+            // Phase B: Gradually coalescing sculpted 3D snowdrift cap + eaves + icicles
+            val thick = (1.6f + 6.4f * capFactor) * d
+            val overhangOut = (-2.6f * d) + (1f - capFactor) * 5.2f * d
+            val leftX = r.left + overhangOut
+            val rightX = r.right - overhangOut
+            val capW = (rightX - leftX).coerceAtLeast(14f * d)
             val peak1 = thick * (0.85f + (seed % 5) * 0.08f)
             val peak2 = thick * (1.18f + (seed % 7) * 0.06f)
             val peak3 = thick * (0.78f + ((seed shr 3) % 5) * 0.08f)
-            val eaveDrop = (3.4f + 2.4f * snowAccum) * d
+            val eaveDrop = (5.4f * d) * (capFactor * capFactor)
 
-            // 1. Translucent glacial hanging icicles under eaves (grow with cold snow, thin as it melts)
-            if (snowAccum > 0.28f) {
-                val iceLen = (5.5f + 7.5f * ((snowAccum - 0.28f) / 0.72f)) * d
+            // 1. Translucent glacial hanging icicles appear only once cap gets thick
+            if (avgDepth > 0.56f) {
+                val iceGrow = ((avgDepth - 0.56f) / 0.44f).coerceIn(0f, 1f)
+                val iceLen = (11.5f * iceGrow) * d
+                iciclePaint.alpha = (205f * iceGrow).toInt().coerceIn(0, 255)
+                icicleHighlightPaint.alpha = (215f * iceGrow).toInt().coerceIn(0, 255)
                 for (k in 0..2) {
-                    val ix = leftX + iconW * (0.20f + k * 0.30f + ((seed + k) % 3 - 1) * 0.04f)
+                    val ix = leftX + capW * (0.20f + k * 0.30f + ((seed + k) % 3 - 1) * 0.04f)
                     val curLen = iceLen * (0.68f + ((seed + k * 7) % 5) * 0.14f)
-                    val hw = (1.35f + 0.65f * snowAccum) * d
+                    val hw = (1.1f + 0.9f * iceGrow) * d
                     iciclePath.reset()
                     iciclePath.moveTo(ix - hw, topY + eaveDrop * 0.45f)
                     iciclePath.lineTo(ix + hw, topY + eaveDrop * 0.45f)
@@ -1074,44 +1175,48 @@ class WinterIceClimbStoryEvent(
                 }
             }
 
-            // 2. Soft cool-blue cast shadow underneath scalloped overhanging snow eaves on top of icon
+            // 2. Soft cool-blue cast shadow underneath overhanging snow eaves (scales gently in)
+            snowShadePaint.alpha = (68f * capFactor).toInt().coerceIn(0, 255)
             snowShadowPath.reset()
             snowShadowPath.moveTo(leftX + 1.5f * d, topY + eaveDrop * 0.3f)
-            snowShadowPath.cubicTo(leftX + iconW * 0.25f, topY + eaveDrop * 1.45f, leftX + iconW * 0.45f, topY + eaveDrop * 0.75f, leftX + iconW * 0.68f, topY + eaveDrop * 1.50f)
-            snowShadowPath.quadTo(rightX - iconW * 0.15f, topY + eaveDrop * 1.2f, rightX - 1.5f * d, topY + eaveDrop * 0.35f)
-            snowShadowPath.lineTo(rightX - 1.5f * d, topY - 1f * d)
-            snowShadowPath.lineTo(leftX + 1.5f * d, topY - 1f * d)
+            snowShadowPath.cubicTo(leftX + capW * 0.25f, topY + eaveDrop * 1.45f, leftX + capW * 0.45f, topY + eaveDrop * 0.75f, leftX + capW * 0.68f, topY + eaveDrop * 1.50f)
+            snowShadowPath.quadTo(rightX - capW * 0.15f, topY + eaveDrop * 1.2f, rightX - 1.5f * d, topY + eaveDrop * 0.35f)
+            snowShadowPath.lineTo(rightX - 1.5f * d, topY - 0.5f * d)
+            snowShadowPath.lineTo(leftX + 1.5f * d, topY - 0.5f * d)
             snowShadowPath.close()
             canvas.drawPath(snowShadowPath, snowShadePaint)
 
             // 3. Volumetric multi-lobe 3D sculpted snowdrift cap shaded top-to-bottom
             snowCapPath.reset()
             snowCapPath.moveTo(leftX, topY + 0.5f * d)
-            snowCapPath.cubicTo(leftX - 1.2f * d, topY - peak1 * 0.7f, leftX + iconW * 0.22f, topY - peak1 * 1.15f, leftX + iconW * 0.36f, topY - peak1 * 0.65f)
-            snowCapPath.cubicTo(leftX + iconW * 0.48f, topY - peak2 * 1.22f, leftX + iconW * 0.68f, topY - peak2 * 1.05f, leftX + iconW * 0.78f, topY - peak3 * 0.72f)
-            snowCapPath.cubicTo(rightX - iconW * 0.12f, topY - peak3 * 1.1f, rightX + 1.2f * d, topY - peak3 * 0.65f, rightX, topY + 0.8f * d)
-            // Scalloped powdery overhang bottom lip
-            snowCapPath.cubicTo(rightX - iconW * 0.18f, topY + eaveDrop * 1.15f, leftX + iconW * 0.62f, topY + eaveDrop * 0.55f, leftX + iconW * 0.46f, topY + eaveDrop * 1.18f)
-            snowCapPath.cubicTo(leftX + iconW * 0.28f, topY + eaveDrop * 0.62f, leftX + iconW * 0.10f, topY + eaveDrop * 1.08f, leftX, topY + 0.5f * d)
+            snowCapPath.cubicTo(leftX - 1.2f * d * capFactor, topY - peak1 * 0.7f, leftX + capW * 0.22f, topY - peak1 * 1.15f, leftX + capW * 0.36f, topY - peak1 * 0.65f)
+            snowCapPath.cubicTo(leftX + capW * 0.48f, topY - peak2 * 1.22f, leftX + capW * 0.68f, topY - peak2 * 1.05f, leftX + capW * 0.78f, topY - peak3 * 0.72f)
+            snowCapPath.cubicTo(rightX - capW * 0.12f, topY - peak3 * 1.1f, rightX + 1.2f * d * capFactor, topY - peak3 * 0.65f, rightX, topY + 0.8f * d)
+            snowCapPath.cubicTo(rightX - capW * 0.18f, topY + eaveDrop * 1.15f, leftX + capW * 0.62f, topY + eaveDrop * 0.55f, leftX + capW * 0.46f, topY + eaveDrop * 1.18f)
+            snowCapPath.cubicTo(leftX + capW * 0.28f, topY + eaveDrop * 0.62f, leftX + capW * 0.10f, topY + eaveDrop * 1.08f, leftX, topY + 0.5f * d)
             snowCapPath.close()
 
             shaderMatrix.reset()
             shaderMatrix.setScale(1f, (peak2 + eaveDrop + 2f * d).coerceAtLeast(6f))
             shaderMatrix.postTranslate(0f, topY - peak2)
             snowCapShader.setLocalMatrix(shaderMatrix)
+            snowPaint.alpha = (255f * capFactor).toInt().coerceIn(0, 255)
             canvas.drawPath(snowCapPath, snowPaint)
 
-            // 4. Sunlit top crest rim & twinkling frost sparkle on peak
+            // 4. Sunlit top crest rim & twinkling frost sparkle on thick caps
+            snowCrestPaint.alpha = (235f * capFactor).toInt().coerceIn(0, 255)
             snowShadowPath.reset()
-            snowShadowPath.moveTo(leftX + iconW * 0.10f, topY - peak1 * 0.72f)
-            snowShadowPath.quadTo(leftX + iconW * 0.52f, topY - peak2 * 1.04f, rightX - iconW * 0.12f, topY - peak3 * 0.72f)
+            snowShadowPath.moveTo(leftX + capW * 0.10f, topY - peak1 * 0.72f)
+            snowShadowPath.quadTo(leftX + capW * 0.52f, topY - peak2 * 1.04f, rightX - capW * 0.12f, topY - peak3 * 0.72f)
             canvas.drawPath(snowShadowPath, snowCrestPaint)
 
-            if (snowAccum > 0.3f) {
-                val spX = leftX + iconW * (0.28f + ((seed + i) % 5) * 0.11f)
+            if (avgDepth > 0.65f) {
+                val glintAlpha = ((avgDepth - 0.65f) / 0.35f).coerceIn(0f, 1f)
+                frostGlintPaint.alpha = (235f * glintAlpha).toInt().coerceIn(0, 255)
+                val spX = leftX + capW * (0.28f + ((seed + i) % 5) * 0.11f)
                 val spY = topY - peak2 * 0.68f
                 val spPulse = 0.55f + 0.45f * sin(totalElapsedSec * 3.8f + i * 1.7f)
-                val spR = (2.1f + 1.4f * snowAccum) * d * spPulse
+                val spR = (2.0f + 1.4f * glintAlpha) * d * spPulse
                 sparklePath.reset()
                 sparklePath.moveTo(spX, spY - spR)
                 sparklePath.lineTo(spX + spR * 0.28f, spY - spR * 0.28f)
@@ -1125,6 +1230,11 @@ class WinterIceClimbStoryEvent(
                 canvas.drawPath(sparklePath, frostGlintPaint)
             }
         }
+        snowPaint.alpha = 255
+        iciclePaint.alpha = 205
+        icicleHighlightPaint.alpha = 215
+        frostGlintPaint.alpha = 235
+        snowCrestPaint.alpha = 235
     }
 
     private fun drawBottomSnowDrift(canvas: Canvas, w: Float, d: Float) {
@@ -1322,5 +1432,7 @@ class WinterIceClimbStoryEvent(
         private const val DRIP_COUNT = 24
         private const val MAX_ZS = 6
         private const val WATER_COLS = 40
+        private const val MAX_TRACKED_ICONS = 32
+        private const val ICON_PATCHES = 8
     }
 }

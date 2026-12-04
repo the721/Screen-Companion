@@ -8,9 +8,11 @@ import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -139,6 +141,9 @@ class PlaneBuilderStory(
     private var flightSaluting: Boolean = false
     private var flightGearExtended: Float = 1f
     private var flightYaw3DDeg: Float = 0f
+    private var flightBarrelRollDeg: Float = 0f
+    private val flightSampleNow = CardinalFlight3D.Sample()
+    private val flightSampleNext = CardinalFlight3D.Sample()
 
     private val puffX = FloatArray(MAX_STORY_PUFFS)
     private val puffY = FloatArray(MAX_STORY_PUFFS)
@@ -166,6 +171,7 @@ class PlaneBuilderStory(
         fuelHoseActive = false
         fuelFillRatio = null
         useAirborneBiplaneRenderer = false
+        flightBarrelRollDeg = 0f
         for (i in 0 until MAX_STORY_PUFFS) {
             puffAge[i] = -1f
         }
@@ -230,6 +236,7 @@ class PlaneBuilderStory(
         flightCurrentLeg = -1
         flightSaluting = false
         flightZScale = 1f
+        flightBarrelRollDeg = 0f
         puffSpawnTimer = 0f
         CompanionRuntimeBus.setPlaneAirborne(false)
         flightTurbulence.reset()
@@ -476,7 +483,8 @@ class PlaneBuilderStory(
                 pilotHeadRollDeg = flightTurbulence.headRollDeg,
                 gustClockSec = flightTurbulence.gustClock,
                 gearExtended = flightGearExtended,
-                yaw3DDeg = flightYaw3DDeg
+                yaw3DDeg = flightYaw3DDeg,
+                barrelRollDeg = flightBarrelRollDeg
             )
         }
 
@@ -1186,6 +1194,8 @@ class PlaneBuilderStory(
                 flightY = groundPlaneY + sin(t * 36f) * (0.55f * u)
                 flightDir = supplySide
                 flightPitchDeg = 0f
+                flightYaw3DDeg = 0f
+                flightBarrelRollDeg = 0f
                 flightSaluting = false
                 flightZScale = 1f
                 flightGearExtended = 1f
@@ -1207,6 +1217,8 @@ class PlaneBuilderStory(
 
                 val targetPitch = if (p < 0.18f) 0f else -15f
                 flightPitchDeg += (targetPitch - flightPitchDeg) * (dt * 6f).coerceAtMost(1f)
+                flightYaw3DDeg = 0f
+                flightBarrelRollDeg = 0f
                 flightSaluting = false
                 flightZScale = 1f
                 flightBankSpring.step(sin(p * Math.PI.toFloat()) * 10f, dt)
@@ -1217,87 +1229,47 @@ class PlaneBuilderStory(
                 }
             }
             t < 72.5f -> {
-                // Phase 4 (11.5s .. 72.5s = 61 full seconds!): 6-leg all-screen flight tour!
+                // Phase 4 (11.5s .. 72.5s = 61 full seconds!): Continuous 3D space aerobatics & 360° barrel rolls!
                 workshopPropsSinkY = 52f * u
                 flightGearExtended = 0f
-                flightPropAngleDeg = (flightPropAngleDeg + dt * 1140f) % 360f
+                flightPropAngleDeg = (flightPropAngleDeg + dt * 1240f) % 360f
 
-                val airSec = t - 11.5f // 0 .. 61.0s
-                val legDuration = 61.0f / 6f // ~10.16s per cross-screen maneuver
-                val legIdx = (airSec / legDuration).toInt().coerceIn(0, 5)
-                val legP = ((airSec - legIdx * legDuration) / legDuration).coerceIn(0f, 1f)
+                val airP = ((t - 11.5f) / 61.0f).coerceIn(0f, 1f)
+                val dp = 0.0045f
+                CardinalFlight3D.projectSample(airP, -supplySide, w, h, groundPlaneY, u, flightSampleNow)
+                CardinalFlight3D.projectSample((airP + dp).coerceAtMost(1f), -supplySide, w, h, groundPlaneY, u, flightSampleNext)
 
-                val newDir = if (legIdx % 2 == 0) -supplySide else supplySide
-                val legSwitched = legIdx != flightCurrentLeg
-                flightCurrentLeg = legIdx
-                flightDir = newDir
+                flightX = flightSampleNow.screenX
+                flightY = flightSampleNow.screenY
+                flightZScale = flightSampleNow.zScale
+                flightBarrelRollDeg = flightSampleNow.barrelRollDeg
 
-                val turnMargin = if (legIdx == 5) 138f * u else 72f * u
-                val startX = if (flightDir > 0) -turnMargin else w + turnMargin
-                val endX = if (flightDir > 0) w + turnMargin else -turnMargin
-                flightX = startX + (endX - startX) * legP
+                val dxWorld = flightSampleNext.wx - flightSampleNow.wx
+                val dzWorld = flightSampleNext.wz - flightSampleNow.wz
+                val dyPx = flightSampleNext.screenY - flightSampleNow.screenY
+                val dxPx = flightSampleNext.screenX - flightSampleNow.screenX
 
-                // Each of the 6 legs tours a different vertical band & swoop profile across the whole screen!
-                flightY = when (legIdx) {
-                    0 -> {
-                        val base = lerp(h * 0.20f, h * 0.48f, legP)
-                        base + sin(legP * Math.PI.toFloat() * 2f) * (18f * d)
-                    }
-                    1 -> {
-                        val valley = sin(legP * Math.PI.toFloat()) * (h * 0.24f)
-                        (h * 0.44f + valley).coerceIn(h * 0.18f, h * 0.76f)
-                    }
-                    2 -> {
-                        val base = lerp(h * 0.64f, h * 0.22f, legP)
-                        base + sin(legP * Math.PI.toFloat() * 3f) * (24f * d)
-                    }
-                    3 -> {
-                        val climb = legP * legP
-                        lerp(h * 0.74f, h * 0.26f, climb) - sin(legP * Math.PI.toFloat()) * (16f * d)
-                    }
-                    4 -> {
-                        val crest = -sin(legP * Math.PI.toFloat()) * (h * 0.18f)
-                        (h * 0.52f + crest).coerceIn(h * 0.20f, h * 0.72f)
-                    }
-                    else -> {
-                        lerp(h * 0.42f, h * 0.24f, legP) + sin(legP * Math.PI.toFloat() * 2f) * (12f * d)
-                    }
+                if (abs(dxWorld) > 0.0012f) {
+                    flightDir = if (dxWorld >= 0f) 1 else -1
                 }
-
-                flightSaluting = (legIdx == 1 || legIdx == 4 || legIdx == 5) && legP in 0.30f..0.70f
                 reEntrySide = if (flightDir > 0) 1 else -1
-                val pi = Math.PI.toFloat()
-                // True 3D airspace depth transitions across every maneuver leg
-                flightZScale = when (legIdx) {
-                    0 -> (0.38f + 0.96f * sin(legP * pi)).coerceIn(0.32f, 1.38f)
-                    1 -> (0.86f + 0.48f * sin(legP * pi * 2f)).coerceIn(0.34f, 1.38f)
-                    2 -> (0.36f + 0.98f * sin((legP * 0.85f + 0.1f) * pi)).coerceIn(0.32f, 1.36f)
-                    3 -> (1.32f * (1f - legP * 0.7f) + 0.12f * sin(legP * pi)).coerceIn(0.32f, 1.38f)
-                    4 -> (0.42f + 0.88f * sin(legP * pi)).coerceIn(0.35f, 1.34f)
-                    else -> (1.28f * (1f - legP * 0.72f)).coerceIn(0.30f, 1.34f)
-                }
 
-                if (legSwitched) {
-                    flightPitchDeg = 0f
-                    flightYaw3DDeg = 0f
-                    flightBankSpring.snap(0f)
-                    flightRenderX = flightX + flightTurbulence.offsetX
-                    flightRenderY = (flightY + flightTurbulence.offsetY).coerceIn(h * 0.10f, groundPlaneY)
-                    snapFlightScarf(u)
-                } else {
-                    val safeDt = dt.coerceAtLeast(0.008f)
-                    val vx = (flightX - prevX) / safeDt
-                    val vy = (flightY - prevY) / safeDt
-                    val vz = (flightZScale - prevZ) / safeDt
-                    val rawPitch = Math.toDegrees(atan2(vy.toDouble(), abs(vx).toDouble())).toFloat()
-                        .coerceIn(-22f, 22f)
-                    flightPitchDeg += (rawPitch - flightPitchDeg) * (dt * 7.5f).coerceAtMost(1f)
-                    val targetYaw = (vz * 42f).coerceIn(-34f, 34f)
-                    flightYaw3DDeg += (targetYaw - flightYaw3DDeg) * (dt * 6.5f).coerceAtMost(1f)
-                    val pitchRate = (flightPitchDeg - prevPitch) / safeDt
-                    val targetBank = (pitchRate * 1.0f + vz * 38f + sin(totalStorySec * 1.5f) * 8f).coerceIn(-34f, 34f)
-                    flightBankSpring.step(targetBank, dt, omega = 6f, damping = 0.85f)
-                }
+                val horizSpeed = sqrt((abs(dxWorld) * abs(dxWorld) + dzWorld * dzWorld * 0.23f).toDouble()).toFloat()
+                val towardWeight = (-dzWorld * 0.48f) / horizSpeed.coerceAtLeast(0.0001f)
+                val targetYaw = (towardWeight * 90f).coerceIn(-90f, 90f)
+                flightYaw3DDeg += (targetYaw - flightYaw3DDeg) * (1f - exp(-7.5f * dt)).coerceIn(0f, 1f)
+
+                val screenSpeed = sqrt((dxPx * dxPx + dyPx * dyPx * 0.01f).toDouble()).toFloat().coerceAtLeast(2f)
+                val rawPitch = Math.toDegrees(atan2(dyPx.toDouble(), screenSpeed.toDouble())).toFloat()
+                    .coerceIn(-34f, 34f)
+                val prevP = flightPitchDeg
+                flightPitchDeg += (rawPitch - flightPitchDeg) * (1f - exp(-8.0f * dt)).coerceIn(0f, 1f)
+                val pitchRate = (flightPitchDeg - prevP) / dt.coerceAtLeast(0.008f)
+                val targetBank = (pitchRate * 0.9f + towardWeight * 24f + sin(totalStorySec * 1.4f) * 9f).coerceIn(-34f, 34f)
+                flightBankSpring.step(targetBank, dt, omega = 6.5f, damping = 0.86f)
+
+                val screenFrac = (flightX / w.coerceAtLeast(1f))
+                flightSaluting = screenFrac in 0.30f..0.70f && flightZScale > 0.80f
             }
             else -> {
                 CompanionRuntimeBus.setPlaneAirborne(false)
@@ -1318,7 +1290,7 @@ class PlaneBuilderStory(
         if (t < 5.2f) {
             emitFlightSmoke(dt, d, u, intervalSec = 0.14f)
         } else {
-            emitFlightSmoke(dt, d, u, intervalSec = 0.062f)
+            emitFlightSmoke(dt, d, u, intervalSec = 0.032f)
         }
 
         val targetHeadYaw = when {
@@ -1348,8 +1320,13 @@ class PlaneBuilderStory(
         puffSpawnTimer += dt
         if (puffSpawnTimer >= intervalSec) {
             puffSpawnTimer = 0f
-            puffX[nextPuffIndex] = flightRenderX - flightDir * (38f * u * flightZScale)
-            puffY[nextPuffIndex] = flightRenderY + (4.5f * u * flightZScale) + sin(flightTurbulence.gustClock * 26f) * (3.2f * u * flightTurbulence.intensity)
+            val yawRad = Rig3DMath.degToRad(flightYaw3DDeg)
+            val rollRad = Rig3DMath.degToRad(flightBarrelRollDeg)
+            val trailSpan = 34f * u * flightZScale * cos(yawRad)
+            val swirlR = 5.5f * u * flightZScale * sin(rollRad)
+            puffX[nextPuffIndex] = flightRenderX - flightDir * trailSpan
+            puffY[nextPuffIndex] = flightRenderY + (4.5f * u * flightZScale) + swirlR +
+                sin(flightTurbulence.gustClock * 26f) * (3.2f * u * flightTurbulence.intensity)
             puffScale[nextPuffIndex] = flightZScale
             puffAge[nextPuffIndex] = 0f
             puffPhase[nextPuffIndex] = Random.nextFloat() * 6.28f
@@ -1567,7 +1544,7 @@ class PlaneBuilderStory(
     }
 
     companion object {
-        private const val MAX_STORY_PUFFS = 38
-        private const val STORY_PUFF_LIFETIME_SEC = 2.35f
+        private const val MAX_STORY_PUFFS = 72
+        private const val STORY_PUFF_LIFETIME_SEC = 2.25f
     }
 }
