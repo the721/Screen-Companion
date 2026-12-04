@@ -162,7 +162,9 @@ object ShortcutGeometryExtractor {
         val cellH = cellRect.height().toFloat()
 
         // Calibrated from physical One UI grid measurements: squircle is ~54dp inside ~78x102dp cell
-        val iconSize = (cellW * 0.66f).coerceIn(46f * density, min(58f * density, cellW))
+        val maxIconSize = min(58f * density, cellW).coerceAtLeast(1f)
+        val minIconSize = min(46f * density, maxIconSize)
+        val iconSize = (cellW * 0.66f).coerceIn(minIconSize, maxIconSize)
 
         // Trim top notification-badge headroom (~16.5dp) so paws rest directly on the visual squircle cap
         val topInset = if (cellH > iconSize * 1.15f) {
@@ -174,8 +176,8 @@ object ShortcutGeometryExtractor {
         val centerX = cellRect.exactCenterX()
         val left = centerX - (iconSize * 0.5f)
         val right = centerX + (iconSize * 0.5f)
-        val top = cellRect.top + topInset
-        val bottom = min(cellRect.bottom.toFloat(), top + iconSize)
+        val top = min(cellRect.top + topInset, cellRect.bottom - 1f)
+        val bottom = max(top + 1f, min(cellRect.bottom.toFloat(), top + iconSize))
 
         return RectF(left, top, right, bottom)
     }
