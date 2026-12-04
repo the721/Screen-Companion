@@ -1201,22 +1201,6 @@ class RealisticDogRenderer {
 
     private fun drawBone(canvas: Canvas, x: Float, y: Float, angleDeg: Float, length: Float, alpha: Float) {
         val a = (alpha * 255f).toInt().coerceIn(0, 255)
-        val bmp = boneBitmap
-        if (bmp != null) {
-            val aspect = bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
-            val bw = length * 1.15f
-            val bh = bw * aspect
-            canvas.save()
-            canvas.translate(x, y)
-            canvas.rotate(angleDeg)
-            srcRect.set(0, 0, bmp.width, bmp.height)
-            dstRect.set(-bw * 0.5f, -bh * 0.5f, bw * 0.5f, bh * 0.5f)
-            spritePaint.alpha = a
-            canvas.drawBitmap(bmp, srcRect, dstRect, spritePaint)
-            spritePaint.alpha = 255
-            canvas.restore()
-            return
-        }
         bonePaint.shader = null
         bonePaint.style = Paint.Style.FILL
         bonePaint.color = Color.argb(a, 242, 234, 214)
