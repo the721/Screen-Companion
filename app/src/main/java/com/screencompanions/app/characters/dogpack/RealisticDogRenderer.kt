@@ -16,6 +16,7 @@ import com.screencompanions.app.R
 import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -254,17 +255,30 @@ class RealisticDogRenderer {
     private val ropeCreamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xFFEFE4CE.toInt()
+        color = 0xFFEAE0C8.toInt()
     }
-    private val ropeRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ropeOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xFFD94A3D.toInt()
+        color = 0xFF4A3D2F.toInt()
     }
-    private val ropeBluePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ropeStrandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xFF337CCF.toInt()
+        color = 0xFFAE8D62.toInt()
+    }
+    private val ropeKnotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFD9C5A3.toInt()
+    }
+    private val ropeTasselPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0xFFF3EBDA.toInt()
+    }
+    private val ropeKnotStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFF4A3D2F.toInt()
     }
     private val plushTealPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -282,6 +296,8 @@ class RealisticDogRenderer {
     }
     private val srcRect = Rect()
     private val dstRect = RectF()
+    private val boneSrcRect = Rect()
+    private val boneDstRect = RectF()
     private val torsoMeshVerts = FloatArray((MESH_COLS + 1) * (MESH_ROWS + 1) * 2)
     private val rigCaches = arrayOfNulls<BreedRigBitmaps>(6)
     private val rigDecodeOpts = BitmapFactory.Options().apply { inScaled = false }
@@ -533,7 +549,7 @@ class RealisticDogRenderer {
 
         // Exposed bone resting inside if discovered
         if (hole.hasBone && hole.boneRemaining > 0.05f) {
-            drawBone(canvas, hole.x + rx * 0.10f, hole.y - ry * 0.1f, -14f, baseUnit * 0.44f * hole.boneRemaining, hole.alpha)
+            drawBone(canvas, hole.x + rx * 0.10f, hole.y - ry * 0.1f, -14f, baseUnit * 0.26f * hole.boneRemaining, hole.alpha)
         }
 
         // Flying dirt clods
@@ -717,7 +733,7 @@ class RealisticDogRenderer {
         ensureSpritesLoaded()
         when (toy.type) {
             ToyType.TENNIS_BALL -> {
-                val r = baseUnit * 0.21f
+                val r = baseUnit * 0.125f
                 // Subtle shadow if close to floor
                 canvas.save()
                 canvas.translate(toy.x, toy.y)
@@ -725,7 +741,7 @@ class RealisticDogRenderer {
                 canvas.drawCircle(0f, 0f, r, ballYellowPaint)
                 canvas.drawCircle(r * 0.14f, r * 0.16f, r * 0.82f, ballShadePaint)
                 canvas.drawCircle(-r * 0.10f, -r * 0.12f, r * 0.78f, ballYellowPaint)
-                ballSeamPaint.strokeWidth = max(1.6f, baseUnit * 0.042f)
+                ballSeamPaint.strokeWidth = max(1.4f, baseUnit * 0.032f)
                 rect.set(-r * 0.95f, -r * 0.55f, r * 0.95f, r * 0.55f)
                 canvas.drawArc(rect, -35f, 160f, false, ballSeamPaint)
                 canvas.restore()
@@ -737,25 +753,68 @@ class RealisticDogRenderer {
                 val by = toy.endBy
                 val dx = bx - ax
                 val dy = by - ay
+                val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
                 val midX = (ax + bx) * 0.5f
                 val midY = (ay + by) * 0.5f + max(0f, baseUnit * 0.12f - abs(dx) * 0.04f)
-                val thick = max(2.8f, baseUnit * 0.105f)
-                ropeCreamPaint.strokeWidth = thick * 1.15f
-                ropeRedPaint.strokeWidth = thick * 0.75f
-                ropeBluePaint.strokeWidth = thick * 0.55f
+                val thick = max(2.6f, baseUnit * 0.075f)
+
+                ropeOutlinePaint.strokeWidth = thick * 1.48f
+                ropeCreamPaint.strokeWidth = thick * 1.05f
+                ropeStrandPaint.strokeWidth = max(1.3f, thick * 0.34f)
+                ropeTasselPaint.strokeWidth = max(1.1f, thick * 0.24f)
+                ropeKnotStrokePaint.strokeWidth = max(1.2f, thick * 0.28f)
+
+                // Soft rope spline body + crisp outline
                 path.reset()
                 path.moveTo(ax, ay)
                 path.quadTo(midX, midY, bx, by)
+                canvas.drawPath(path, ropeOutlinePaint)
                 canvas.drawPath(path, ropeCreamPaint)
-                canvas.drawLine(ax + dx * 0.18f, ay + dy * 0.18f, ax + dx * 0.45f, ay + dy * 0.45f + (midY - (ay + by) * 0.5f) * 0.5f, ropeRedPaint)
-                canvas.drawLine(ax + dx * 0.55f, ay + dy * 0.55f + (midY - (ay + by) * 0.5f) * 0.5f, ax + dx * 0.82f, ay + dy * 0.82f, ropeBluePaint)
-                // Knotted tug ends
-                canvas.drawCircle(ax, ay, thick * 0.95f, ropeRedPaint)
-                canvas.drawCircle(bx, by, thick * 0.95f, ropeBluePaint)
+
+                // Braided diagonal helix twists along the bezier curve
+                val steps = 9
+                for (i in 1 until steps) {
+                    val t = i.toFloat() / steps.toFloat()
+                    val omt = 1f - t
+                    val cx = omt * omt * ax + 2f * omt * t * midX + t * t * bx
+                    val cy = omt * omt * ay + 2f * omt * t * midY + t * t * by
+                    val tx = (2f * omt * (midX - ax) + 2f * t * (bx - midX)) / len
+                    val ty = (2f * omt * (midY - ay) + 2f * t * (by - midY)) / len
+                    val nx = -ty
+                    val ny = tx
+                    val hw = thick * 0.44f
+                    val sl = thick * 0.28f
+                    canvas.drawLine(cx - nx * hw - tx * sl, cy - ny * hw - ty * sl, cx + nx * hw + tx * sl, cy + ny * hw + ty * sl, ropeStrandPaint)
+                }
+
+                // Frayed cotton tassels + double-loop knots at both ends
+                val endDirAx = -(midX - ax) / hypot((midX - ax).toDouble(), (midY - ay).toDouble()).toFloat().coerceAtLeast(1f)
+                val endDirAy = -(midY - ay) / hypot((midX - ax).toDouble(), (midY - ay).toDouble()).toFloat().coerceAtLeast(1f)
+                val endDirBx = (bx - midX) / hypot((bx - midX).toDouble(), (by - midY).toDouble()).toFloat().coerceAtLeast(1f)
+                val endDirBy = (by - midY) / hypot((bx - midX).toDouble(), (by - midY).toDouble()).toFloat().coerceAtLeast(1f)
+                val knotR = thick * 0.78f
+                val tLen = thick * 1.45f
+
+                for (f in -1..1) {
+                    val spread = f * 0.42f
+                    val fax = ax + endDirAx * tLen - endDirAy * tLen * spread
+                    val fay = ay + endDirAy * tLen + endDirAx * tLen * spread
+                    canvas.drawLine(ax, ay, fax, fay, ropeOutlinePaint)
+                    canvas.drawLine(ax, ay, fax, fay, ropeTasselPaint)
+                    val fbx = bx + endDirBx * tLen - endDirBy * tLen * spread
+                    val fby = by + endDirBy * tLen + endDirBx * tLen * spread
+                    canvas.drawLine(bx, by, fbx, fby, ropeOutlinePaint)
+                    canvas.drawLine(bx, by, fbx, fby, ropeTasselPaint)
+                }
+
+                canvas.drawCircle(ax, ay, knotR, ropeKnotPaint)
+                canvas.drawCircle(ax, ay, knotR, ropeKnotStrokePaint)
+                canvas.drawCircle(bx, by, knotR, ropeKnotPaint)
+                canvas.drawCircle(bx, by, knotR, ropeKnotStrokePaint)
             }
             ToyType.SQUEAKY_PLUSH -> {
-                val rx = baseUnit * 0.34f
-                val ry = baseUnit * 0.19f
+                val rx = baseUnit * 0.22f
+                val ry = baseUnit * 0.12f
                 val squash = 1f + sin(toy.tugPullPhase * 12f) * 0.12f
                 plushInkPaint.strokeWidth = max(1.5f, baseUnit * 0.04f)
                 canvas.save()
@@ -1041,19 +1100,19 @@ class RealisticDogRenderer {
 
         // Sandwiched toy / bone inside jaws!
         if (dog.hasBoneInMouth) {
-            drawBone(canvas, tipX + baseUnit * 0.04f, tipY + baseUnit * 0.04f, 14f, baseUnit * 0.54f, 1f)
+            drawBone(canvas, tipX + baseUnit * 0.04f, tipY + baseUnit * 0.04f, 14f, baseUnit * 0.30f, 1f)
         } else if (dog.holdingToy) {
             if (dog.heldToyType == ToyType.TENNIS_BALL) {
-                val br = baseUnit * 0.20f
+                val br = baseUnit * 0.125f
                 val bx = tipX - br * 0.15f
                 val by = tipY + br * 0.25f
                 canvas.drawCircle(bx, by, br, ballYellowPaint)
-                ballSeamPaint.strokeWidth = max(1.5f, baseUnit * 0.04f)
+                ballSeamPaint.strokeWidth = max(1.3f, baseUnit * 0.030f)
                 rect.set(bx - br * 0.9f, by - br * 0.5f, bx + br * 0.9f, by + br * 0.5f)
                 canvas.drawArc(rect, -30f, 150f, false, ballSeamPaint)
             } else if (dog.heldToyType == ToyType.SQUEAKY_PLUSH) {
-                val rx = baseUnit * 0.30f
-                val ry = baseUnit * 0.16f
+                val rx = baseUnit * 0.20f
+                val ry = baseUnit * 0.11f
                 canvas.save()
                 canvas.translate(tipX + rx * 0.15f, tipY + ry * 0.25f)
                 canvas.rotate(18f + sin(dog.digPhase * 2f) * 24f)
@@ -1905,10 +1964,10 @@ class RealisticDogRenderer {
             canvas.save()
             canvas.translate(x, y)
             canvas.rotate(angleDeg)
-            srcRect.set(0, 0, bmp.width, bmp.height)
-            dstRect.set(-bw * 0.5f, -bh * 0.5f, bw * 0.5f, bh * 0.5f)
+            boneSrcRect.set(0, 0, bmp.width, bmp.height)
+            boneDstRect.set(-bw * 0.5f, -bh * 0.5f, bw * 0.5f, bh * 0.5f)
             spritePaint.alpha = a
-            canvas.drawBitmap(bmp, srcRect, dstRect, spritePaint)
+            canvas.drawBitmap(bmp, boneSrcRect, boneDstRect, spritePaint)
             spritePaint.alpha = 255
             canvas.restore()
             return

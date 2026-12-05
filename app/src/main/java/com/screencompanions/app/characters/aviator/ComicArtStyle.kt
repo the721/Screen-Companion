@@ -1,9 +1,15 @@
 package com.screencompanions.app.characters.aviator
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import com.screencompanions.app.R
+import com.screencompanions.app.state.CompanionRuntimeBus
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
@@ -99,6 +105,18 @@ class AcePose3D {
 class AceCartoonRig {
 
     val materials = VolumetricMaterials()
+
+    // Hand-illustrated 2D storybook Ace rig (1024x512, 4x2 grid of 256x256 cells)
+    private var aceRigSheet: Bitmap? = null
+    private var aceRigAttempted = false
+    private val aceDecodeOpts = BitmapFactory.Options().apply { inScaled = false }
+    private val aceSpritePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isFilterBitmap = true
+        isDither = true
+    }
+    private val aceSrcRect = Rect()
+    private val aceDstRect = RectF()
+    private val aceEyeRect = RectF()
 
     // Pre-allocated reusable paths
     private val limbPath = Path()
@@ -221,6 +239,12 @@ class AceCartoonRig {
     ) {
         syncStrokeWidths(u)
 
+        val rig = ensureAceRigLoaded()
+        if (rig != null) {
+            drawStorybookBackAndTorso(canvas, rig, pose, u)
+            return
+        }
+
         val yawRad = Rig3DMath.degToRad(pose.bodyYawDeg)
         val leanRad = Rig3DMath.degToRad(pose.torsoLeanDeg)
         val cosY = cos(yawRad)
@@ -340,6 +364,12 @@ class AceCartoonRig {
     ) {
         syncStrokeWidths(u)
 
+        val rig = ensureAceRigLoaded()
+        if (rig != null) {
+            drawStorybookHeadAndFrontArm(canvas, rig, pose, u)
+            return
+        }
+
         val yawRad = Rig3DMath.degToRad(pose.bodyYawDeg)
         val leanRad = Rig3DMath.degToRad(pose.torsoLeanDeg)
         val turnT = sin(yawRad)
@@ -411,6 +441,192 @@ class AceCartoonRig {
         }
 
         canvas.restore()
+    }
+
+    private fun ensureAceRigLoaded(): Bitmap? {
+        if (aceRigSheet == null && !aceRigAttempted) {
+            val ctx = CompanionRuntimeBus.appContext ?: return null
+            aceRigAttempted = true
+            aceRigSheet = BitmapFactory.decodeResource(ctx.resources, R.drawable.ace_storybook_rig, aceDecodeOpts)
+        }
+        return aceRigSheet
+    }
+
+    private fun drawStorybookBackAndTorso(
+        canvas: Canvas,
+        rig: Bitmap,
+        pose: AcePose3D,
+        u: Float
+    ) {
+        val turnT = sin(Rig3DMath.degToRad(pose.bodyYawDeg))
+        val facingSign = if (turnT >= -0.001f) 1f else -1f
+        val turnScaleX = facingSign * (0.86f + 0.14f * abs(turnT))
+        val drawH = 48.0f * u
+        val drawW = drawH * ACE_RIG_ASPECT
+
+        canvas.save()
+        canvas.scale(pose.squashX, pose.squashY, 0f, 0f)
+        if (pose.torsoLeanDeg != 0f) {
+            canvas.rotate(pose.torsoLeanDeg, 0f, -6.5f * u)
+        }
+        canvas.scale(turnScaleX, 1f, 0f, 0f)
+
+        val walkShift = pose.strideFraction * 1.8f * u
+        val legSwing = pose.strideFraction * 24f
+
+        // 0: Tail (behind torso)
+        drawAceRigPart(rig, canvas, 0, 0.24f, 0.72f, 0f, 0f, pose.tailWagDeg, drawW, drawH)
+
+        // 2: Far Arm (behind torso)
+        if (pose.farArm.visible) {
+            drawAceRigPart(rig, canvas, 2, 0.66f, 0.50f, 0f, 0f, pose.farArm.angleDeg * 0.85f, drawW, drawH)
+        }
+
+        // 1: Far Leg
+        if (pose.isSeated) {
+            drawAceRigPart(rig, canvas, 1, 0.62f, 0.77f, 0f, -1.2f * u, -62f, drawW, drawH)
+        } else {
+            drawAceRigPart(
+                rig,
+                canvas,
+                1,
+                0.62f,
+                0.77f,
+                -walkShift * 0.7f,
+                -pose.backFootLiftDp * u,
+                legSwing,
+                drawW,
+                drawH
+            )
+        }
+
+        // 3: Torso
+        drawAceRigPart(rig, canvas, 3, 0.50f, 0.60f, 0f, 0f, 0f, drawW, drawH)
+
+        // 4: Near Leg
+        if (pose.isSeated) {
+            drawAceRigPart(rig, canvas, 4, 0.42f, 0.77f, 0f, -0.4f * u, -58f, drawW, drawH)
+        } else {
+            drawAceRigPart(
+                rig,
+                canvas,
+                4,
+                0.42f,
+                0.77f,
+                walkShift * 0.8f,
+                -pose.frontFootLiftDp * u,
+                -legSwing,
+                drawW,
+                drawH
+            )
+        }
+
+        canvas.restore()
+    }
+
+    private fun drawStorybookHeadAndFrontArm(
+        canvas: Canvas,
+        rig: Bitmap,
+        pose: AcePose3D,
+        u: Float
+    ) {
+        val turnT = sin(Rig3DMath.degToRad(pose.bodyYawDeg))
+        val facingSign = if (turnT >= -0.001f) 1f else -1f
+        val turnScaleX = facingSign * (0.86f + 0.14f * abs(turnT))
+        val headTurnT = sin(Rig3DMath.degToRad(pose.headYawDeg))
+        val headSameSide = (headTurnT >= -0.001f) == (turnT >= -0.001f)
+        val drawH = 48.0f * u
+        val drawW = drawH * ACE_RIG_ASPECT
+
+        canvas.save()
+        canvas.scale(pose.squashX, pose.squashY, 0f, 0f)
+        if (pose.torsoLeanDeg != 0f) {
+            canvas.rotate(pose.torsoLeanDeg, 0f, -6.5f * u)
+        }
+        canvas.scale(turnScaleX, 1f, 0f, 0f)
+
+        // Classic bright folded red aviator scarf collar around Ace's neck
+        drawScarfCollar3D(canvas, 0f, -22.2f * u, u * 0.90f)
+
+        // 5 & 6: Illustrated Head + Articulated Hound Ear
+        canvas.save()
+        if (!headSameSide) {
+            canvas.scale(-1f, 1f, 0f, -25.0f * u)
+        }
+        val headTilt = (pose.headPitchDeg * 0.48f + pose.headRollDeg * 0.45f + pose.headNeckTiltDeg * 0.80f)
+            .coerceIn(-36f, 36f)
+        val breathScale = 1f + pose.snoreBreath * 0.025f
+        if (pose.snoreBreath > 0.01f) {
+            canvas.scale(breathScale, breathScale, 0f, -25.0f * u)
+        }
+
+        drawAceRigPart(rig, canvas, 5, 0.50f, 0.44f, 0f, 0f, headTilt, drawW, drawH)
+
+        // Swing ear cleanly from its upper-crown pivot in head space
+        val earAngle = headTilt + (pose.earSwingDeg - 8f) * 0.85f
+        drawAceRigPart(rig, canvas, 6, 0.31f, 0.21f, 0f, 0f, earAngle, drawW, drawH)
+
+        if (pose.wearReadingGlasses) {
+            canvas.save()
+            val headPivotX = 0f
+            val headPivotY = (-0.94f + 0.44f) * drawH
+            canvas.rotate(headTilt, headPivotX, headPivotY)
+            materials.glassesWirePaint.strokeWidth = max(1.1f, u * 0.55f)
+            aceEyeRect.set(-1.2f * u, -32.6f * u, 3.0f * u, -28.4f * u)
+            canvas.drawOval(aceEyeRect, materials.glassesLensPaint)
+            canvas.drawOval(aceEyeRect, materials.glassesWirePaint)
+            aceEyeRect.set(3.4f * u, -32.4f * u, 7.2f * u, -28.6f * u)
+            canvas.drawOval(aceEyeRect, materials.glassesLensPaint)
+            canvas.drawOval(aceEyeRect, materials.glassesWirePaint)
+            canvas.restore()
+        }
+        canvas.restore()
+
+        // 7: Near Arm
+        if (pose.nearArm.visible) {
+            drawAceRigPart(rig, canvas, 7, 0.36f, 0.50f, 0f, 0f, pose.nearArm.angleDeg * 0.85f, drawW, drawH)
+        }
+
+        canvas.restore()
+    }
+
+    private fun drawAceRigPart(
+        rig: Bitmap,
+        canvas: Canvas,
+        cellIndex: Int,
+        pivotXNorm: Float,
+        pivotYNorm: Float,
+        offsetX: Float,
+        offsetY: Float,
+        angleDeg: Float,
+        drawW: Float,
+        drawH: Float
+    ) {
+        val cellW = rig.width / 4
+        val cellH = rig.height / 2
+        val col = cellIndex % 4
+        val row = cellIndex / 4
+        aceSrcRect.set(col * cellW, row * cellH, (col + 1) * cellW, (row + 1) * cellH)
+
+        val dstLeft = -drawW * 0.5f
+        val dstTop = -drawH * 0.94f
+        val px = dstLeft + pivotXNorm * drawW
+        val py = dstTop + pivotYNorm * drawH
+
+        canvas.save()
+        if (offsetX != 0f || offsetY != 0f) {
+            canvas.translate(offsetX, offsetY)
+        }
+        if (angleDeg != 0f) {
+            canvas.rotate(angleDeg, px, py)
+        }
+        aceDstRect.set(dstLeft, dstTop, drawW * 0.5f, drawH * 0.06f)
+        canvas.drawBitmap(rig, aceSrcRect, aceDstRect, aceSpritePaint)
+        canvas.restore()
+    }
+
+    companion object {
+        private const val ACE_RIG_ASPECT = 0.5875576f
     }
 
     private fun drawVolumetricTorso3D(
@@ -1657,6 +1873,35 @@ class AceCartoonRig {
         blinkAmount: Float = 0f
     ) {
         syncStrokeWidths(u)
+
+        val rig = ensureAceRigLoaded()
+        if (rig != null) {
+            val drawH = 48.0f * u
+            val drawW = drawH * ACE_RIG_ASPECT
+            val headTurnT = sin(Rig3DMath.degToRad(headYawDeg))
+            val facingSign = if (headTurnT >= -0.001f) 1f else -1f
+            val headTilt = (headPitchDeg * 0.45f + headRollDeg * 0.45f).coerceIn(-30f, 30f)
+
+            canvas.save()
+            canvas.translate(0f, 11.8f * u)
+            if (facingSign < 0f) {
+                canvas.scale(-1f, 1f, 0f, 0f)
+            }
+
+            drawAceRigPart(rig, canvas, 3, 0.50f, 0.60f, 0f, 0f, 0f, drawW, drawH)
+            drawScarfCollar3D(canvas, 0f, -22.2f * u, u * 0.90f)
+            drawAceRigPart(rig, canvas, 5, 0.50f, 0.44f, 0f, 0f, headTilt, drawW, drawH)
+            drawAceRigPart(rig, canvas, 6, 0.31f, 0.21f, 0f, 0f, headTilt + (earSwingDeg - 8f) * 0.85f, drawW, drawH)
+
+            val armAngle = when {
+                isWaving -> waveAngleDeg * 0.85f
+                hasSteeringArm -> -72f
+                else -> -18f
+            }
+            drawAceRigPart(rig, canvas, 7, 0.36f, 0.50f, 0f, 0f, armAngle, drawW, drawH)
+            canvas.restore()
+            return
+        }
 
         materials.configureSphere(materials.furSpherePaint, -0.8f * u, -5.0f * u, 6.0f * u, 6.4f * u)
         canvas.drawOval(-6.6f * u, -11.2f * u, 5.0f * u, 1.4f * u, materials.furSpherePaint)

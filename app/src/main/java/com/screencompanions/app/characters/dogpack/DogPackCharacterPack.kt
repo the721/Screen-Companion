@@ -1511,7 +1511,7 @@ class DogPackVisualController : CharacterVisualController {
 
             // Free floor/air physics (gravity + bounce + tilt roll)
             toy.idleTimer += dt
-            val radius = lastBaseUnit * (if (toy.type == ToyType.TENNIS_BALL) 0.21f else 0.16f)
+            val radius = lastBaseUnit * (if (toy.type == ToyType.TENNIS_BALL) 0.125f else 0.12f)
             val tiltAccel = CompanionRuntimeBus.phoneTiltX * lastBaseUnit * 5.2f
             toy.vx += tiltAccel * dt
             toy.vy += gravity * dt

@@ -91,15 +91,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
     }
 
     private fun isBusySpecialScene(actor: CharacterActor): Boolean {
-        return actor.state == CompanionState.SPECIAL_EVENT ||
-            actor.state == CompanionState.CONVERTIBLE_EVENT ||
-            actor.state == CompanionState.PLANE_STORY_EVENT ||
-            actor.state == CompanionState.RUNWAY_FLIGHT_EVENT ||
-            actor.state == CompanionState.CAMPFIRE_STORY_EVENT ||
-            actor.state == CompanionState.ICON_VILLAGE_STORY_EVENT ||
-            actor.state == CompanionState.WINTER_ICE_CLIMB_EVENT ||
-            actor.state == CompanionState.WILDERNESS_MOUNTAIN_EVENT ||
-            actor.state == CompanionState.CRACK_REPAIR_SCAFFOLD_EVENT
+        return actor.isBusyWithScene()
     }
 
     fun onVisibilityChanged(newState: VisibilityState) {
@@ -175,7 +167,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             spotlightElapsedSec += dt
             if (currentVisibility.shouldRender &&
                 enabledCastOrder.size > 1 &&
-                spotlightElapsedSec >= 95f &&
+                spotlightElapsedSec >= 130f &&
                 !isBusySpecialScene(actor)
             ) {
                 val curIdx = enabledCastOrder.indexOf(spotlightActorId)

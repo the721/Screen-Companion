@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -588,9 +589,15 @@ private fun FlightDeckTriggersCard(
                 Text("★ Crack Repair Hanging Scaffold (Shake Sensitive)")
             }
 
+            val secondaryActionColors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = Color(0xFF2B4C7E),
+                contentColor = Color.White
+            )
+
             FilledTonalButton(
                 onClick = { onTrigger(StageCommand.TriggerDogPackAll(), "Realistic Dog Pack") },
                 enabled = serviceConnected,
+                colors = secondaryActionColors,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("🐾 Summon Dogs (Max 2 on Screen)")
@@ -613,11 +620,13 @@ private fun FlightDeckTriggersCard(
                 FilledTonalButton(
                     onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.CAMPFIRE), "Campfire") },
                     enabled = enabled,
+                    colors = secondaryActionColors,
                     modifier = Modifier.weight(1f)
                 ) { Text("Campfire") }
                 FilledTonalButton(
                     onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.BICYCLE), "Red Bike") },
                     enabled = enabled,
+                    colors = secondaryActionColors,
                     modifier = Modifier.weight(1f)
                 ) { Text("Ride Bike") }
             }
@@ -626,11 +635,13 @@ private fun FlightDeckTriggersCard(
                 FilledTonalButton(
                     onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.BASKETBALL), "Shoot Hoops") },
                     enabled = enabled,
+                    colors = secondaryActionColors,
                     modifier = Modifier.weight(1f)
                 ) { Text("Shoot Hoops") }
                 FilledTonalButton(
                     onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.READING_LAMP), "Lamp & Book") },
                     enabled = enabled,
+                    colors = secondaryActionColors,
                     modifier = Modifier.weight(1f)
                 ) { Text("Lamp & Book") }
             }
@@ -639,11 +650,13 @@ private fun FlightDeckTriggersCard(
                 FilledTonalButton(
                     onClick = { onTrigger(StageCommand.TriggerWave(), "Wave") },
                     enabled = enabled,
+                    colors = secondaryActionColors,
                     modifier = Modifier.weight(1f)
                 ) { Text("Wave") }
                 FilledTonalButton(
                     onClick = { onTrigger(StageCommand.TriggerActivity(GroundActivityType.BONK_FALL), "Bonk & Tumble") },
                     enabled = enabled,
+                    colors = secondaryActionColors,
                     modifier = Modifier.weight(1f)
                 ) { Text("Bonk & Fall") }
             }

@@ -57,7 +57,7 @@ class CharacterActor(
     private var specialExitSide: Int = 1
 
     private var lastCompletedScene: MajorSceneType? = null
-    private var nextMajorSceneTimerSec: Float = 30f
+    private var nextMajorSceneTimerSec: Float = 12f
     private var pausedSpecialState: CompanionState? = null
 
     private var hasCompletedExit: Boolean = false
@@ -69,6 +69,8 @@ class CharacterActor(
         return x < -margin || x > world.metrics.widthPx + margin ||
             y < -margin || y > world.metrics.heightPx + margin
     }
+
+    fun isBusyWithScene(): Boolean = isRunningMajorScene()
 
     private fun isRunningMajorScene(): Boolean {
         return state == CompanionState.FETCH_LADDER ||
@@ -189,6 +191,7 @@ class CharacterActor(
         }
 
         transitionTo(CompanionState.WALK, durationSec = 4.5f)
+        nextMajorSceneTimerSec = nextMajorSceneTimerSec.coerceAtMost(10f + Random.nextFloat() * 8f)
     }
 
     fun beginGracefulExit(world: PhysicsWorld) {
@@ -328,7 +331,7 @@ class CharacterActor(
 
         stateTimeSec += dt
 
-        val maxAllowedWait = animationIntervalSeconds.coerceIn(90, 1800).toFloat() * 1.08f
+        val maxAllowedWait = (animationIntervalSeconds.coerceIn(30, 1800).toFloat() * 0.28f).coerceIn(22f, 90f)
         if (nextMajorSceneTimerSec > maxAllowedWait) {
             nextMajorSceneTimerSec = maxAllowedWait
         }
@@ -436,8 +439,8 @@ class CharacterActor(
     }
 
     private fun resetMajorTimer(intervalSeconds: Int) {
-        val clamped = intervalSeconds.coerceIn(90, 1800).toFloat()
-        nextMajorSceneTimerSec = clamped * (0.94f + Random.nextFloat() * 0.12f)
+        val scaled = (intervalSeconds.coerceIn(30, 1800).toFloat() * 0.24f).coerceIn(18f, 75f)
+        nextMajorSceneTimerSec = scaled * (0.85f + Random.nextFloat() * 0.30f)
     }
 
     private fun pickNextNonRepeatingScene(world: PhysicsWorld): MajorSceneType {
