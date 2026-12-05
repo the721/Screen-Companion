@@ -573,10 +573,10 @@ class AceCartoonRig {
             canvas.rotate(headTilt, headPivotX, headPivotY)
             materials.glassesWirePaint.strokeWidth = max(1.1f, u * 0.55f)
             aceEyeRect.set(-1.2f * u, -32.6f * u, 3.0f * u, -28.4f * u)
-            canvas.drawOval(aceEyeRect, materials.glassesLensPaint)
+            canvas.drawOval(aceEyeRect, materials.glassesTintPaint)
             canvas.drawOval(aceEyeRect, materials.glassesWirePaint)
             aceEyeRect.set(3.4f * u, -32.4f * u, 7.2f * u, -28.6f * u)
-            canvas.drawOval(aceEyeRect, materials.glassesLensPaint)
+            canvas.drawOval(aceEyeRect, materials.glassesTintPaint)
             canvas.drawOval(aceEyeRect, materials.glassesWirePaint)
             canvas.restore()
         }
