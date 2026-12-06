@@ -460,9 +460,9 @@ class AceCartoonRig {
     ) {
         val turnT = sin(Rig3DMath.degToRad(pose.bodyYawDeg))
         val facingSign = if (turnT >= -0.001f) 1f else -1f
-        val turnScaleX = facingSign * (0.86f + 0.14f * abs(turnT))
+        val turnScaleX = facingSign * (0.94f + 0.06f * abs(turnT))
         val drawH = 48.0f * u
-        val drawW = drawH * ACE_RIG_ASPECT
+        val drawW = drawH
 
         canvas.save()
         canvas.scale(pose.squashX, pose.squashY, 0f, 0f)
@@ -532,11 +532,11 @@ class AceCartoonRig {
     ) {
         val turnT = sin(Rig3DMath.degToRad(pose.bodyYawDeg))
         val facingSign = if (turnT >= -0.001f) 1f else -1f
-        val turnScaleX = facingSign * (0.86f + 0.14f * abs(turnT))
+        val turnScaleX = facingSign * (0.94f + 0.06f * abs(turnT))
         val headTurnT = sin(Rig3DMath.degToRad(pose.headYawDeg))
         val headSameSide = (headTurnT >= -0.001f) == (turnT >= -0.001f)
         val drawH = 48.0f * u
-        val drawW = drawH * ACE_RIG_ASPECT
+        val drawW = drawH
 
         canvas.save()
         canvas.scale(pose.squashX, pose.squashY, 0f, 0f)
@@ -546,7 +546,7 @@ class AceCartoonRig {
         canvas.scale(turnScaleX, 1f, 0f, 0f)
 
         // Classic bright folded red aviator scarf collar around Ace's neck
-        drawScarfCollar3D(canvas, 0f, -22.2f * u, u * 0.90f)
+        drawScarfCollar3D(canvas, 0f, -22.2f * u, u * 0.96f)
 
         // 5 & 6: Illustrated Head + Articulated Hound Ear
         canvas.save()
@@ -569,7 +569,7 @@ class AceCartoonRig {
         if (pose.wearReadingGlasses) {
             canvas.save()
             val headPivotX = 0f
-            val headPivotY = (-0.94f + 0.44f) * drawH
+            val headPivotY = -drawH * 0.88f + 0.44f * (drawH * 0.88f)
             canvas.rotate(headTilt, headPivotX, headPivotY)
             materials.glassesWirePaint.strokeWidth = max(1.1f, u * 0.55f)
             aceEyeRect.set(-1.2f * u, -32.6f * u, 3.0f * u, -28.4f * u)
@@ -610,8 +610,10 @@ class AceCartoonRig {
 
         val dstLeft = -drawW * 0.5f
         val dstTop = -drawH * 0.94f
-        val px = dstLeft + pivotXNorm * drawW
-        val py = dstTop + pivotYNorm * drawH
+        val fitH = drawH * 0.88f
+        val fitW = fitH * ACE_RIG_ASPECT
+        val px = -fitW * 0.5f + pivotXNorm * fitW
+        val py = -fitH + pivotYNorm * fitH
 
         canvas.save()
         if (offsetX != 0f || offsetY != 0f) {
@@ -1877,7 +1879,7 @@ class AceCartoonRig {
         val rig = ensureAceRigLoaded()
         if (rig != null) {
             val drawH = 48.0f * u
-            val drawW = drawH * ACE_RIG_ASPECT
+            val drawW = drawH
             val headTurnT = sin(Rig3DMath.degToRad(headYawDeg))
             val facingSign = if (headTurnT >= -0.001f) 1f else -1f
             val headTilt = (headPitchDeg * 0.45f + headRollDeg * 0.45f).coerceIn(-30f, 30f)
@@ -1889,7 +1891,7 @@ class AceCartoonRig {
             }
 
             drawAceRigPart(rig, canvas, 3, 0.50f, 0.60f, 0f, 0f, 0f, drawW, drawH)
-            drawScarfCollar3D(canvas, 0f, -22.2f * u, u * 0.90f)
+            drawScarfCollar3D(canvas, 0f, -22.2f * u, u * 0.96f)
             drawAceRigPart(rig, canvas, 5, 0.50f, 0.44f, 0f, 0f, headTilt, drawW, drawH)
             drawAceRigPart(rig, canvas, 6, 0.31f, 0.21f, 0f, 0f, headTilt + (earSwingDeg - 8f) * 0.85f, drawW, drawH)
 
