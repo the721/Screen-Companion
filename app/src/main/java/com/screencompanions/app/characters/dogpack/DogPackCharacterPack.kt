@@ -79,6 +79,13 @@ private class DogAgent(
     var bedNestleFlipMask: Int = 0
     var barkRemaining: Int = 0
     var barkSubClock: Float = 0f
+    var jumpCooldown: Float = 0f
+    var jumpPrepTimer: Float = 0f
+    var pendingJumpVy: Float = 0f
+    var doubleBlinkQueued: Boolean = false
+    var earSpringVel: Float = 0f
+    var targetDepthLayer: Float = 0f
+    var frontLookTimer: Float = 0f
 
     fun triggerBarkBurst(count: Int) {
         if (barkRemaining <= 0) {
@@ -137,7 +144,15 @@ class DogPackVisualController : CharacterVisualController {
             a.render.holdingToy = false
             a.render.barkPulse = 0f
             a.render.stomachTuck = 0f
+            a.render.jumpAnticipation = 0f
+            a.render.jumpVyNorm = 0f
+            a.render.frontLookBlend = 0f
+            a.render.earBounceDeg = 0f
             a.barkRemaining = 0
+            a.jumpPrepTimer = 0f
+            a.jumpCooldown = 0f
+            a.earSpringVel = 0f
+            a.frontLookTimer = 0f
         }
         allPackShowcaseTimer = 0f
     }
@@ -337,7 +352,10 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.renderFacing = -side
         dog.render.turnStartFacing = -side
         dog.render.turnProgress = 1f
-        dog.render.laneOffsetY = (dog.index - 2.5f) * (lastBaseUnit * 0.045f)
+        val initDepth = if (dog.index % 2 == 0) 0.55f else -0.55f
+        dog.targetDepthLayer = initDepth
+        dog.render.depthLayer = initDepth
+        dog.render.laneOffsetY = initDepth * (lastBaseUnit * 0.082f)
         dog.render.inBed = false
         dog.render.bedPulling = false
         dog.render.bedSettlePhase = 1f
@@ -348,14 +366,23 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.currentPoseIdx = 1
         dog.render.prevPoseIdx = 1
         dog.render.poseBlend = 1f
-        dog.render.gaitBlend = 0.6f
+        dog.render.gaitBlend = 0.55f
         dog.render.barkPulse = 0f
         dog.render.stomachTuck = 0f
         dog.render.crouchAmount = 0f
         dog.render.brakeLean = 0f
         dog.render.headLookPitchDeg = 0f
         dog.render.holdingToy = false
+        dog.render.jumpAnticipation = 0f
+        dog.render.jumpVyNorm = 0f
+        dog.render.earBounceDeg = 0f
+        dog.render.frontLookBlend = 0f
         dog.barkRemaining = 0
+        dog.jumpCooldown = 1.6f
+        dog.jumpPrepTimer = 0f
+        dog.pendingJumpVy = 0f
+        dog.earSpringVel = 0f
+        dog.frontLookTimer = 0f
         dog.render.smoothPoseHeightMult = 0.94f
         dog.render.landSquash = 0f
         dog.render.hasBoneInMouth = false
@@ -460,42 +487,98 @@ class DogPackVisualController : CharacterVisualController {
         updateToys(dt, w, floorY)
     }
 
+    private fun breedJumpAthleticism(breed: DogBreed): Float = when (breed) {
+        DogBreed.TRICOLOR_BORDER_COLLIE -> 1.08f
+        DogBreed.BLACK_PIT_LAB -> 1.02f
+        DogBreed.GREY_GREAT_DANE -> 0.90f
+        DogBreed.BLACK_GREAT_DANE -> 0.90f
+        DogBreed.KANGAL -> 0.86f
+        DogBreed.SMOOTH_CHOW -> 0.82f
+    }
+
+    private fun requestNaturalJump(dog: DogAgent, strengthMult: Float = 1.0f) {
+        if (!dog.onGround || dog.jumpCooldown > 0f || dog.jumpPrepTimer > 0f) return
+        val ath = breedJumpAthleticism(dog.breed)
+        // Compact, snappy athletic jump: peak height ~0.32..0.54 x baseUnit (60%+ lower than old moon hops!)
+        dog.pendingJumpVy = -lastBaseUnit * (5.65f * strengthMult * ath)
+        dog.jumpPrepTimer = 0.12f
+        dog.jumpCooldown = 2.0f + Random.nextFloat() * 1.4f
+    }
+
     private fun updateDog(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
         dog.render.groundY = floorY
-        dog.render.breathPhase += dt * 3.4f
-        dog.render.tailPhase += dt * (if (dog.render.action == DogAction.PLAY_BOW || dog.render.action == DogAction.RUN) 15f else 6.8f)
+        dog.render.breathPhase += dt * 3.2f
+        dog.render.tailPhase += dt * (if (dog.render.action == DogAction.PLAY_BOW || dog.render.action == DogAction.RUN) 14f else 6.5f)
+        dog.jumpCooldown = max(0f, dog.jumpCooldown - dt)
+        dog.frontLookTimer = max(0f, dog.frontLookTimer - dt)
 
-        // Natural blinking
+        // Natural asymmetric blinking (fast 35% lid drop -> smooth 65% lid lift + occasional double-blink!)
         dog.nextBlinkIn -= dt
         if (dog.nextBlinkIn <= 0f) {
-            dog.blinkTimer = 0.14f
-            dog.nextBlinkIn = 2.4f + Random.nextFloat() * 3.4f
+            dog.blinkTimer = 0.175f
+            if (dog.doubleBlinkQueued) {
+                dog.doubleBlinkQueued = false
+                dog.nextBlinkIn = 2.6f + Random.nextFloat() * 3.2f
+            } else if (Random.nextFloat() < 0.20f) {
+                dog.doubleBlinkQueued = true
+                dog.nextBlinkIn = 0.34f
+            } else {
+                dog.nextBlinkIn = 2.4f + Random.nextFloat() * 3.4f
+            }
         }
-        if (dog.blinkTimer > 0f) {
+        var blinkVal = if (dog.blinkTimer > 0f) {
             dog.blinkTimer = max(0f, dog.blinkTimer - dt)
-            dog.render.blinkAmount = sin((dog.blinkTimer / 0.14f) * 3.14159f)
+            val progress = 1f - (dog.blinkTimer / 0.175f).coerceIn(0f, 1f)
+            if (progress < 0.35f) {
+                sin((progress / 0.35f) * 1.5707964f)
+            } else {
+                sin(((1f - progress) / 0.65f) * 1.5707964f)
+            }
+        } else 0f
+        // Cozy happy half-squint during bed-settling
+        if (dog.mission == DogMission.BED_SETTLE && dog.render.inBed) {
+            blinkVal = max(blinkVal, 0.42f)
+        }
+        dog.render.blinkAmount = blinkVal.coerceIn(0f, 1f)
+
+        // Pre-jump 0.12s anticipation crouch -> snappy liftoff!
+        if (dog.jumpPrepTimer > 0f) {
+            dog.jumpPrepTimer = max(0f, dog.jumpPrepTimer - dt)
+            val prepU = 1f - (dog.jumpPrepTimer / 0.12f).coerceIn(0f, 1f)
+            dog.render.jumpAnticipation = sin(prepU * 3.1415927f)
+            if (dog.jumpPrepTimer <= 0f && dog.onGround) {
+                dog.onGround = false
+                dog.vy = dog.pendingJumpVy
+                dog.render.jumpAnticipation = 0f
+                dog.render.action = DogAction.JUMP
+            }
         } else {
-            dog.render.blinkAmount = 0f
+            dog.render.jumpAnticipation *= exp(-18f * dt)
         }
 
-        // Vertical jump physics (allow elevated open-screen bed dragging/settling/sleeping)
+        // Realistic snappy jump physics (gravity = 36 * baseUnit, CORRECT nose-up takeoff -> level apex -> nose-down landing pitch!)
         val inElevatedBedState = dog.mission == DogMission.DRAG_BED_IN ||
             dog.mission == DogMission.BED_SETTLE ||
             dog.mission == DogMission.SLEEP_ON_BED
         if (!dog.onGround) {
-            val grav = lastBaseUnit * 24f
+            val grav = lastBaseUnit * 36f
             dog.vy += grav * dt
             dog.render.y += dog.vy * dt
-            dog.render.bodyPitchDeg = (-dog.vy / (lastBaseUnit * 11f) * 18f).coerceIn(-22f, 22f)
+            // FIXED PITCH SIGN: vy < 0 (rising) -> negative deg (CCW = NOSE UP); vy > 0 (falling) -> positive deg (CW = NOSE DOWN)!
+            val normVy = (dog.vy / (lastBaseUnit * 5.8f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+            dog.render.jumpVyNorm = normVy
+            dog.render.bodyPitchDeg = (normVy * 12.5f).coerceIn(-14f, 11.5f)
             if (dog.render.y >= floorY) {
                 dog.render.y = floorY
                 dog.vy = 0f
                 dog.onGround = true
+                dog.render.jumpVyNorm = 0f
                 dog.render.bodyPitchDeg = 0f
                 dog.render.landSquash = 1f
             }
         } else if (!inElevatedBedState) {
             dog.render.y = floorY
+            dog.render.jumpVyNorm = 0f
             dog.render.bodyPitchDeg = 0f
         }
 
@@ -503,9 +586,9 @@ class DogPackVisualController : CharacterVisualController {
         dog.missionTimer -= dt
         dog.actionLockTimer = max(0f, dog.actionLockTimer - dt)
         dog.facingFlipCooldown = max(0f, dog.facingFlipCooldown - dt)
-        dog.render.breathPhase += dt * 2.6f
         if (dog.render.turnProgress < 1f) {
-            dog.render.turnProgress = min(1f, dog.render.turnProgress + dt / 0.38f)
+            // Smooth 0.42s 3D turnaround through true front-3/4 view!
+            dog.render.turnProgress = min(1f, dog.render.turnProgress + dt / 0.42f)
         }
         if (dog.mission != DogMission.BED_SETTLE && dog.mission != DogMission.SLEEP_ON_BED) {
             dog.render.inBed = false
@@ -538,40 +621,63 @@ class DogPackVisualController : CharacterVisualController {
             DogMission.LEAVE_SCREEN -> updateLeaveScreen(dog, dt, w)
         }
 
-        // Smooth exponential velocity easing & foot-speed locking (eliminates ice skating)
+        // Smooth exponential velocity easing & breed-length-calibrated foot-speed locking (eliminates ice skating!)
         val vxAlpha = (1f - exp(-10f * dt)).coerceIn(0f, 1f)
+        val prevSmoothVx = dog.render.smoothVx
         dog.render.smoothVx += (dog.desiredVx - dog.render.smoothVx) * vxAlpha
         if (dog.mission != DogMission.DRAG_BED_IN) {
             dog.render.x += dog.render.smoothVx * dt
         }
         val absVx = abs(dog.render.smoothVx)
-        dog.render.stridePhase += dt * (absVx / (lastBaseUnit * 0.40f).coerceAtLeast(1f)).coerceIn(0f, 18f)
+        val strideDenom = (lastBaseUnit * 0.44f * dog.breed.lengthScale).coerceAtLeast(1f)
+        dog.render.stridePhase += dt * (absVx / strideDenom).coerceIn(0f, 16f)
 
-        // Smooth walk -> trot -> gallop gait blend, braking lean, and anticipation crouch
+        // Smooth 4-beat walk (0.0) -> diagonal trot (0.5) -> rotary gallop (1.0) gait blend
         val kinAlpha = (1f - exp(-11f * dt)).coerceIn(0f, 1f)
-        val targetGait = ((absVx / lastBaseUnit.coerceAtLeast(1f) - 1.3f) / 2.2f).coerceIn(0f, 1f)
+        val walkRef = (lastBaseUnit * 2.15f * (1f + 0.10f * (dog.breed.heightScale - 1f))).coerceAtLeast(1f)
+        val targetGait = ((absVx - walkRef * 0.85f) / (walkRef * 1.25f)).coerceIn(0f, 1f)
         dog.render.gaitBlend += (targetGait - dog.render.gaitBlend) * kinAlpha
 
         val decelAmt = ((absVx - abs(dog.desiredVx)) / lastBaseUnit.coerceAtLeast(1f)).coerceAtLeast(0f)
-        val targetBrake = (decelAmt * 0.42f).coerceIn(0f, 1f)
+        val targetBrake = (decelAmt * 0.38f).coerceIn(0f, 1f)
         dog.render.brakeLean += (targetBrake - dog.render.brakeLean) * kinAlpha
+
+        // Smooth 3D depth-lane interpolation (dogs glide smoothly into foreground/background lanes while passing!)
+        val depthAlpha = (1f - exp(-6.5f * dt)).coerceIn(0f, 1f)
+        dog.render.depthLayer += (dog.targetDepthLayer - dog.render.depthLayer) * depthAlpha
+        dog.render.laneOffsetY = dog.render.depthLayer * (lastBaseUnit * 0.082f)
+
+        // Occasional brief friendly front-3/4 look at user when calmly idling
+        val targetFrontLook = if (dog.frontLookTimer > 0f && dog.render.action == DogAction.IDLE && dog.onGround) 1f else 0f
+        dog.render.frontLookBlend += (targetFrontLook - dog.render.frontLookBlend) * (1f - exp(-7f * dt))
+
+        // Spring-physics ear bounce driven by horizontal acceleration, trot bob & jumps!
+        val horizAccel = (dog.render.smoothVx - prevSmoothVx) / dt.coerceAtLeast(0.008f)
+        val earTarget = (-horizAccel / (lastBaseUnit * 30f) * 8f * dog.render.facing +
+            dog.render.jumpVyNorm * 10f -
+            dog.render.landSquash * 14f).coerceIn(-18f, 18f)
+        val earOmega = 16f
+        val earDamp = 0.62f
+        val earAccel = -earOmega * earOmega * (dog.render.earBounceDeg - earTarget) - 2f * earDamp * earOmega * dog.earSpringVel
+        dog.earSpringVel += earAccel * dt
+        dog.render.earBounceDeg = (dog.render.earBounceDeg + dog.earSpringVel * dt).coerceIn(-22f, 22f)
 
         val targetCrouch = when (dog.render.action) {
             DogAction.DIG -> 0.72f
             DogAction.PLAY_BOW -> 0.85f
             DogAction.TUG_WAR -> 0.65f
-            else -> if (!dog.onGround && dog.vy < 0f) 0.28f else 0f
+            else -> 0f
         }
         dog.render.crouchAmount += (targetCrouch - dog.render.crouchAmount) * kinAlpha
 
         val targetLook = when (dog.render.action) {
-            DogAction.DIG -> 22f
-            DogAction.BARK -> -12f
+            DogAction.DIG -> 20f
+            DogAction.BARK -> -10f
             else -> dog.render.headPitchDeg * 0.65f
         }
         dog.render.headLookPitchDeg += (targetLook - dog.render.headLookPitchDeg) * kinAlpha
 
-        // Bark burst driver: hinged jaw opens crisp & stomach pulls sharply inward on every bark!
+        // Bark burst driver: hinged jaw snaps crisp & stomach pulls inward on every bark!
         if (dog.barkRemaining > 0) {
             dog.barkSubClock += dt
             val cycleDur = 0.34f
@@ -588,7 +694,7 @@ class DogPackVisualController : CharacterVisualController {
                 }
                 dog.render.barkPulse = pulse
                 dog.render.stomachTuck = pulse
-                dog.render.jawOpen = max(dog.render.jawOpen, pulse * 0.94f)
+                dog.render.jawOpen = max(dog.render.jawOpen, pulse * 0.96f)
             } else {
                 dog.render.barkPulse = 0f
                 dog.render.stomachTuck = 0f
@@ -601,7 +707,7 @@ class DogPackVisualController : CharacterVisualController {
         // Smooth horizontal turn pivoting
         val faceAlpha = (1f - exp(-12f * dt)).coerceIn(0f, 1f)
         dog.render.renderFacing += (dog.render.facing - dog.render.renderFacing) * faceAlpha
-        dog.render.landSquash *= exp(-12f * dt)
+        dog.render.landSquash *= exp(-11f * dt)
 
         val rawTilt = when {
             dog.render.bedPulling -> {
@@ -609,7 +715,7 @@ class DogPackVisualController : CharacterVisualController {
                 12f - tugCycle * 9f
             }
             dog.render.action == DogAction.JUMP -> dog.render.bodyPitchDeg
-            dog.render.action == DogAction.PEE -> -6f * dog.render.peeStreamProgress
+            dog.render.action == DogAction.PEE -> -5f * dog.render.peeStreamProgress
             else -> 0f
         }
         dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * kinAlpha
@@ -660,7 +766,8 @@ class DogPackVisualController : CharacterVisualController {
     }
 
     private fun applyPackSeparation(dt: Float, w: Float) {
-        val minSpace = lastBaseUnit * 1.48f
+        val passZone = lastBaseUnit * 3.0f
+        val idleComfortGap = lastBaseUnit * 1.15f
         for (i in agents.indices) {
             val a = agents[i]
             if (!a.active || a.render.inBed || a.render.bedPulling ||
@@ -677,22 +784,39 @@ class DogPackVisualController : CharacterVisualController {
 
                 val dx = b.render.x - a.render.x
                 val absDx = abs(dx)
-                if (absDx < minSpace) {
-                    val overlap = minSpace - absDx
+                val aMoving = abs(a.render.smoothVx) > lastBaseUnit * 0.25f ||
+                    abs(a.desiredVx) > lastBaseUnit * 0.25f ||
+                    a.render.action == DogAction.WALK ||
+                    a.render.action == DogAction.RUN ||
+                    a.render.action == DogAction.JUMP ||
+                    a.render.action == DogAction.CARRY_TOY
+                val bMoving = abs(b.render.smoothVx) > lastBaseUnit * 0.25f ||
+                    abs(b.desiredVx) > lastBaseUnit * 0.25f ||
+                    b.render.action == DogAction.WALK ||
+                    b.render.action == DogAction.RUN ||
+                    b.render.action == DogAction.JUMP ||
+                    b.render.action == DogAction.CARRY_TOY
+
+                if (absDx < passZone && (aMoving || bMoving)) {
+                    // SMOOTH 3D DEPTH-LANE PASSING: Let moving dogs walk & run freely past each other in foreground/background lanes!
+                    val aFront = if (abs(a.render.depthLayer - b.render.depthLayer) > 0.25f) {
+                        a.render.depthLayer > b.render.depthLayer
+                    } else {
+                        a.index < b.index
+                    }
+                    a.targetDepthLayer = if (aFront) 0.95f else -0.95f
+                    b.targetDepthLayer = if (aFront) -0.95f else 0.95f
+                } else if (!aMoving && !bMoving && absDx < idleComfortGap) {
+                    // Only gently sidestep when BOTH dogs are completely stationary right on top of each other
+                    val overlap = idleComfortGap - absDx
                     val pushSign = when {
                         absDx > 4f -> if (dx >= 0f) 1f else -1f
                         a.index % 2 == 0 -> 1f
                         else -> -1f
                     }
-                    val nudge = min(overlap * 0.5f, overlap * 3.8f * dt)
+                    val nudge = min(overlap * 0.35f, overlap * 1.8f * dt)
                     a.render.x = (a.render.x - pushSign * nudge).coerceIn(lastBaseUnit * 0.5f, w - lastBaseUnit * 0.5f)
                     b.render.x = (b.render.x + pushSign * nudge).coerceIn(lastBaseUnit * 0.5f, w - lastBaseUnit * 0.5f)
-                    if (a.mission == DogMission.ROAM && a.render.action == DogAction.IDLE && abs(a.targetX - b.render.x) < minSpace) {
-                        a.targetX = (a.targetX - pushSign * lastBaseUnit * 1.4f).coerceIn(w * 0.10f, w * 0.90f)
-                    }
-                    if (b.mission == DogMission.ROAM && b.render.action == DogAction.IDLE && abs(b.targetX - a.render.x) < minSpace) {
-                        b.targetX = (b.targetX + pushSign * lastBaseUnit * 1.4f).coerceIn(w * 0.10f, w * 0.90f)
-                    }
                 }
             }
         }
@@ -700,9 +824,9 @@ class DogPackVisualController : CharacterVisualController {
 
     private fun updateRoam(dog: DogAgent, dt: Float, w: Float, floorY: Float) {
         val dist = dog.targetX - dog.render.x
-        val walkSpeed = lastBaseUnit * 2.5f * (1f + 0.12f * (dog.breed.heightScale - 1f))
-        val runSpeed = walkSpeed * 1.95f
-        val wantRun = abs(dist) > w * 0.24f || !dog.onGround
+        val walkSpeed = lastBaseUnit * 2.25f * (1f + 0.11f * (dog.breed.heightScale - 1f))
+        val runSpeed = walkSpeed * 2.00f
+        val wantRun = abs(dist) > w * 0.28f || !dog.onGround
         val speed = if (wantRun) runSpeed else walkSpeed
 
         val stopDist = lastBaseUnit * 0.42f
@@ -713,12 +837,15 @@ class DogPackVisualController : CharacterVisualController {
             if (abs(dist) > stopDist || dog.actionLockTimer > 0f && abs(dist) > lastBaseUnit * 0.2f) {
                 val dir = if (dist > 0f) 1f else -1f
                 steerDog(dog, dir, speed, if (!dog.onGround) DogAction.JUMP else if (wantRun) DogAction.RUN else DogAction.WALK)
-                dog.render.jawOpen = if (wantRun) 0.45f else 0.14f
+                dog.render.jawOpen = if (wantRun) 0.58f else 0.12f
                 dog.render.headPitchDeg = 0f
             } else {
                 dog.render.action = DogAction.IDLE
                 dog.actionLockTimer = 0.65f
-                dog.render.jawOpen = 0.15f
+                dog.render.jawOpen = 0.04f
+                if (Random.nextFloat() < 0.28f) {
+                    dog.frontLookTimer = 1.6f + Random.nextFloat() * 1.4f
+                }
             }
         } else if (abs(dist) > resumeDist && dog.actionLockTimer <= 0f) {
             val dir = if (dist > 0f) 1f else -1f
@@ -726,7 +853,7 @@ class DogPackVisualController : CharacterVisualController {
             dog.actionLockTimer = 0.35f
         } else {
             dog.render.action = DogAction.IDLE
-            dog.render.jawOpen = 0.15f
+            dog.render.jawOpen = 0.04f
             dog.render.headPitchDeg = sin(dog.render.breathPhase * 0.5f) * 4f
             if (dog.missionTimer <= 0f) {
                 pickNextMission(dog, w, floorY)
@@ -746,7 +873,7 @@ class DogPackVisualController : CharacterVisualController {
         }
         val desiredX = mate.render.x - mate.render.facing * lastBaseUnit * 2.0f
         val dist = desiredX - dog.render.x
-        val speed = lastBaseUnit * 5.0f
+        val speed = lastBaseUnit * 4.5f
         val stopDist = lastBaseUnit * 0.65f
         val resumeDist = lastBaseUnit * 1.45f
         val isBowing = dog.render.action == DogAction.PLAY_BOW
@@ -754,10 +881,9 @@ class DogPackVisualController : CharacterVisualController {
         if ((!isBowing && abs(dist) > stopDist) || (isBowing && abs(dist) > resumeDist && dog.actionLockTimer <= 0f)) {
             val dir = if (dist > 0f) 1f else -1f
             steerDog(dog, dir, speed, if (dog.onGround) DogAction.RUN else DogAction.JUMP)
-            dog.render.jawOpen = 0.58f
-            if (dog.onGround && abs(dist) in (lastBaseUnit * 1.6f)..(lastBaseUnit * 3.2f) && Random.nextFloat() < 0.025f) {
-                dog.onGround = false
-                dog.vy = -lastBaseUnit * 7.6f
+            dog.render.jawOpen = 0.66f
+            if (dog.onGround && abs(dist) in (lastBaseUnit * 1.6f)..(lastBaseUnit * 3.2f) && Random.nextFloat() < dt * 0.55f) {
+                requestNaturalJump(dog, strengthMult = 0.96f)
             }
         } else {
             if (!isBowing) {
@@ -766,9 +892,8 @@ class DogPackVisualController : CharacterVisualController {
             setDogFacing(dog, if (mate.render.x >= dog.render.x) 1f else -1f)
             dog.render.action = DogAction.PLAY_BOW
             dog.render.headPitchDeg = -14f
-            dog.render.jawOpen = 0.62f
+            dog.render.jawOpen = 0.72f
         }
-        val _unusedDt = dt
     }
 
     private fun updateGreetSniff(dog: DogAgent, dt: Float, w: Float) {
@@ -820,13 +945,11 @@ class DogPackVisualController : CharacterVisualController {
             if (!isPlay) dog.actionLockTimer = 0.60f
             setDogFacing(dog, if (mate.render.x >= dog.render.x) 1f else -1f)
             dog.render.action = if (dog.onGround) DogAction.PLAY_BOW else DogAction.JUMP
-            dog.render.jawOpen = 0.55f
-            if (dog.onGround && Random.nextFloat() < 0.04f) {
-                dog.onGround = false
-                dog.vy = -lastBaseUnit * 6.2f
+            dog.render.jawOpen = 0.64f
+            if (dog.onGround && Random.nextFloat() < dt * 0.45f) {
+                requestNaturalJump(dog, strengthMult = 0.86f)
             }
         }
-        val _unusedDt = dt
     }
 
     private fun updateWatchDig(dog: DogAgent, dt: Float, w: Float) {
@@ -861,15 +984,15 @@ class DogPackVisualController : CharacterVisualController {
         }
         val nextDist = dog.targetX - dog.render.x
         val dir = if (nextDist >= 0f) 1f else -1f
-        steerDog(dog, dir, lastBaseUnit * 4.4f, if (dog.onGround) DogAction.RUN else DogAction.JUMP)
-        if (dog.onGround && Random.nextFloat() < 0.085f) {
-            dog.onGround = false
-            dog.vy = -lastBaseUnit * (7.5f + Random.nextFloat() * 2.2f)
+        steerDog(dog, dir, lastBaseUnit * 4.1f, if (dog.onGround) DogAction.RUN else DogAction.JUMP)
+        dog.render.jawOpen = 0.62f
+        // Natural dt-scaled playful bound with built-in 2s+ cooldown & anticipation coil (no pogo-sticking!)
+        if (dog.onGround && Random.nextFloat() < dt * 0.85f) {
+            requestNaturalJump(dog, strengthMult = 0.94f + Random.nextFloat() * 0.14f)
         }
         if (dog.missionTimer <= 0f && dog.onGround) {
             assignRoamMission(dog, w, runFast = false)
         }
-        val _unusedDt = dt
     }
 
     private fun findOpenBedLocation(w: Float, h: Float, floorY: Float, d: Float) {
@@ -1121,7 +1244,7 @@ class DogPackVisualController : CharacterVisualController {
         if (dog.missionTimer <= 0f) {
             dog.render.inBed = false
             dog.onGround = false
-            dog.vy = -lastBaseUnit * 3.0f
+            dog.vy = -lastBaseUnit * 2.0f
             bedCooldown = 14f
             assignRoamMission(dog, w, runFast = false)
         }
@@ -1367,10 +1490,9 @@ class DogPackVisualController : CharacterVisualController {
         if (abs(dist) > lastBaseUnit * 0.65f) {
             val dir = if (dist >= 0f) 1f else -1f
             steerDog(dog, dir, lastBaseUnit * 4.5f, if (dog.onGround) DogAction.RUN else DogAction.JUMP)
-            dog.render.jawOpen = if (abs(dist) < lastBaseUnit * 1.8f) 0.72f else 0.35f
-            if (toy.y < dog.render.y - lastBaseUnit * 0.65f && dog.onGround && abs(dist) < lastBaseUnit * 1.5f) {
-                dog.onGround = false
-                dog.vy = -lastBaseUnit * 7.8f
+            dog.render.jawOpen = if (abs(dist) < lastBaseUnit * 1.8f) 0.78f else 0.45f
+            if (toy.y < dog.render.y - lastBaseUnit * 0.55f && dog.onGround && abs(dist) < lastBaseUnit * 1.4f) {
+                requestNaturalJump(dog, strengthMult = 1.02f)
             }
         } else {
             // Grab toy in mouth!
