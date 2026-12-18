@@ -247,11 +247,24 @@ class DogPackVisualController : CharacterVisualController {
         // 5. Foreground active dogs sorted back-to-front by subtle depth lane offset
         drawForegroundDogsSorted(canvas, unit)
 
-        // 6. Active stretched rope tug toys spanning between dogs' mouths
+        // 6. Active 2-dog stretched 3D braided rope tug spanning between both dogs' mouths,
+        // followed by upper-muzzle occlusion caps so the rope sits cleanly INSIDE both jaws!
         for (i in toys.indices) {
             val t = toys[i]
-            if (t.active && t.type == ToyType.ROPE_TUG && (t.holderIdxA >= 0 || t.holderIdxB >= 0)) {
-                renderer.drawToy(canvas, t, unit)
+            if (t.active && t.type == ToyType.ROPE_TUG && t.holderIdxA >= 0 && t.holderIdxB >= 0) {
+                val dogA = agents.getOrNull(t.holderIdxA)?.takeIf { it.active }
+                val dogB = agents.getOrNull(t.holderIdxB)?.takeIf { it.active }
+                if (dogA != null && dogB != null) {
+                    renderer.computeMouthWorldPosition(dogA.render, unit)
+                    renderer.computeMouthWorldPosition(dogB.render, unit)
+                    t.endAx = dogA.render.mouthWorldX
+                    t.endAy = dogA.render.mouthWorldY
+                    t.endBx = dogB.render.mouthWorldX
+                    t.endBy = dogB.render.mouthWorldY
+                    renderer.drawToy(canvas, t, unit)
+                    renderer.drawUpperMuzzleCapOverlay(canvas, dogA.render, unit)
+                    renderer.drawUpperMuzzleCapOverlay(canvas, dogB.render, unit)
+                }
             }
         }
     }
@@ -560,6 +573,9 @@ class DogPackVisualController : CharacterVisualController {
         val inElevatedBedState = dog.mission == DogMission.DRAG_BED_IN ||
             dog.mission == DogMission.BED_SETTLE ||
             dog.mission == DogMission.SLEEP_ON_BED
+        if (inElevatedBedState && bed.active) {
+            dog.render.groundY = bed.y
+        }
         if (!dog.onGround) {
             val grav = lastBaseUnit * 36f
             dog.vy += grav * dt
@@ -587,8 +603,8 @@ class DogPackVisualController : CharacterVisualController {
         dog.actionLockTimer = max(0f, dog.actionLockTimer - dt)
         dog.facingFlipCooldown = max(0f, dog.facingFlipCooldown - dt)
         if (dog.render.turnProgress < 1f) {
-            // Smooth 0.42s 3D turnaround through true front-3/4 view!
-            dog.render.turnProgress = min(1f, dog.render.turnProgress + dt / 0.42f)
+            // Smooth 0.54s 9-angle 3D turnaround (+90° -> +67.5° -> +45° -> +22.5° -> 0° -> -22.5° -> -45° -> -67.5° -> -90°)!
+            dog.render.turnProgress = min(1f, dog.render.turnProgress + dt / 0.54f)
         }
         if (dog.mission != DogMission.BED_SETTLE && dog.mission != DogMission.SLEEP_ON_BED) {
             dog.render.inBed = false
@@ -639,8 +655,12 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.gaitBlend += (targetGait - dog.render.gaitBlend) * kinAlpha
 
         val decelAmt = ((absVx - abs(dog.desiredVx)) / lastBaseUnit.coerceAtLeast(1f)).coerceAtLeast(0f)
-        val targetBrake = (decelAmt * 0.38f).coerceIn(0f, 1f)
-        dog.render.brakeLean += (targetBrake - dog.render.brakeLean) * kinAlpha
+        val targetBrake = if (dog.render.action == DogAction.IDLE) 0f else (decelAmt * 0.25f).coerceIn(0f, 1f)
+        dog.render.brakeLean = if (dog.render.action == DogAction.IDLE) {
+            0f
+        } else {
+            dog.render.brakeLean + (targetBrake - dog.render.brakeLean) * kinAlpha
+        }
 
         // Smooth 3D depth-lane interpolation (dogs glide smoothly into foreground/background lanes while passing!)
         val depthAlpha = (1f - exp(-6.5f * dt)).coerceIn(0f, 1f)
@@ -710,15 +730,18 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.landSquash *= exp(-11f * dt)
 
         val rawTilt = when {
-            dog.render.bedPulling -> {
-                val tugCycle = sin(dog.render.bedPullPhase * 6.283185f)
-                12f - tugCycle * 9f
-            }
+            dog.render.bedPulling || dog.render.action == DogAction.DRAG_BED -> 0f
+            dog.render.action == DogAction.IDLE || dog.render.action == DogAction.BARK -> 0f
             dog.render.action == DogAction.JUMP -> dog.render.bodyPitchDeg
-            dog.render.action == DogAction.PEE -> -5f * dog.render.peeStreamProgress
+            dog.render.action == DogAction.PEE -> -3.5f * dog.render.peeStreamProgress
             else -> 0f
         }
-        dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * kinAlpha
+        val tiltDecay = if (rawTilt == 0f) (1f - exp(-22f * dt)).coerceIn(0f, 1f) else kinAlpha
+        dog.render.smoothTiltDeg += (rawTilt - dog.render.smoothTiltDeg) * tiltDecay
+        if (dog.render.action == DogAction.IDLE) {
+            dog.render.crouchAmount *= exp(-22f * dt)
+            if (abs(dog.render.smoothTiltDeg) < 0.15f) dog.render.smoothTiltDeg = 0f
+        }
 
         // Update exact world muzzle coordinates so balls, plush toys & tug ropes lock to jaws!
         renderer.computeMouthWorldPosition(dog.render, lastBaseUnit)
@@ -731,7 +754,7 @@ class DogPackVisualController : CharacterVisualController {
         dog.render.turnStartFacing = dog.render.facing
         dog.render.facing = targetDir
         dog.render.turnProgress = 0f
-        dog.facingFlipCooldown = 0.52f
+        dog.facingFlipCooldown = 0.62f
     }
 
     private fun steerDog(dog: DogAgent, dir: Float, speed: Float, action: DogAction) {
@@ -964,15 +987,15 @@ class DogPackVisualController : CharacterVisualController {
         val side = if (dog.render.x < digger.render.x) -1f else 1f
         val targetStand = digger.render.x + side * lastBaseUnit * 1.65f
         val dist = targetStand - dog.render.x
-        val isPlay = dog.render.action == DogAction.PLAY_BOW
-        if ((!isPlay && abs(dist) > lastBaseUnit * 0.35f) || (isPlay && abs(dist) > lastBaseUnit * 0.95f && dog.actionLockTimer <= 0f)) {
+        val isWatching = dog.render.action == DogAction.IDLE
+        if ((!isWatching && abs(dist) > lastBaseUnit * 0.35f) || (isWatching && abs(dist) > lastBaseUnit * 0.95f && dog.actionLockTimer <= 0f)) {
             val dir = if (dist > 0f) 1f else -1f
             steerDog(dog, dir, lastBaseUnit * 2.5f, DogAction.WALK)
         } else {
-            if (!isPlay) dog.actionLockTimer = 0.60f
+            if (!isWatching) dog.actionLockTimer = 0.60f
             setDogFacing(dog, if (digger.render.x >= dog.render.x) 1f else -1f)
-            dog.render.action = DogAction.PLAY_BOW
-            dog.render.headPitchDeg = 10f
+            dog.render.action = DogAction.IDLE
+            dog.render.headPitchDeg = 8f
         }
         val _unusedDt = dt
     }
@@ -1072,14 +1095,19 @@ class DogPackVisualController : CharacterVisualController {
             bed.x = edgeX - moveDir * lastBaseUnit * 0.9f
             bed.y = bed.targetY
             dog.render.y = bed.y
+            dog.render.groundY = bed.y
+            dog.render.x = renderer.computeBedDragDogX(dog.breed, bed.x, moveDir, lastBaseUnit)
             dog.mission = DogMission.DRAG_BED_IN
-            // Back onto screen facing TOWARD the bed with jaws gripping its near rim!
+            // Back onto screen facing TOWARD the bed with lowered jaws gripping the quilted bolster rim!
             setDogFacing(dog, -moveDir, force = true)
+            dog.render.turnProgress = 1f
             dog.render.action = DogAction.DRAG_BED
             dog.render.bedPulling = true
             dog.render.bedPullPhase = 0f
-            dog.render.jawOpen = 0.28f
-            dog.render.headPitchDeg = 14f
+            dog.render.smoothTiltDeg = 0f
+            dog.render.bodyPitchDeg = 0f
+            dog.render.jawOpen = 0.24f
+            dog.render.headPitchDeg = 0f
             dog.missionTimer = 11f
         }
         val _unusedDt = dt
@@ -1110,10 +1138,12 @@ class DogPackVisualController : CharacterVisualController {
         bed.x += moveDir * basePullSpeed * pullPulse * dt
         bed.y = bed.targetY
         dog.render.y = bed.y
-        // Anchor dog's jaws cleanly onto the front-facing bolster rim edge of prop_dog_bed.png
-        val gripOffsetX = moveDir * lastBaseUnit * 1.38f
-        dog.render.x = bed.x + gripOffsetX
-        dog.render.headPitchDeg = 15f
+        dog.render.groundY = bed.y
+        // Lock dog's lowered open jaws cleanly onto the leading bolster rim of prop_dog_bed.png!
+        dog.render.x = renderer.computeBedDragDogX(dog.breed, bed.x, moveDir, lastBaseUnit)
+        dog.render.smoothTiltDeg = 0f
+        dog.render.bodyPitchDeg = 0f
+        dog.render.headPitchDeg = 0f
         dog.render.jawOpen = 0.24f
 
         if (p < 0.52f && Random.nextFloat() < 0.14f) {
@@ -1543,7 +1573,7 @@ class DogPackVisualController : CharacterVisualController {
             steerDog(dog, dir, lastBaseUnit * 2.9f, DogAction.CARRY_TOY)
         } else {
             dog.desiredVx = 0f
-            dog.render.action = DogAction.PLAY_BOW
+            dog.render.action = DogAction.IDLE
         }
 
         if (dog.missionTimer <= 0f) {
@@ -1625,7 +1655,7 @@ class DogPackVisualController : CharacterVisualController {
                 toy.y = holderA.render.mouthWorldY
                 toy.endAx = toy.x
                 toy.endAy = toy.y
-                toy.endBx = toy.x - holderA.render.facing * lastBaseUnit * 0.55f
+                toy.endBx = toy.x + holderA.render.facing * lastBaseUnit * 0.28f
                 toy.endBy = floorY - lastBaseUnit * 0.08f
                 toy.idleTimer = 0f
                 continue

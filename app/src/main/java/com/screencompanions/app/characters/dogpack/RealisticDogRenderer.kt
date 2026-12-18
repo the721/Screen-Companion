@@ -189,14 +189,36 @@ private data class BreedRigSpec(
     val fShX: Float, val fShY: Float, val fElbX: Float, val fElbY: Float, val fWriX: Float, val fWriY: Float,
     val neckX: Float, val neckY: Float,
     val jawX: Float, val jawY: Float, val jawTipX: Float, val jawTipY: Float,
+    val biteX: Float, val biteY: Float,
     val earX: Float, val earY: Float,
-    val eyeTopY: Float, val eyeBotY: Float
+    val eyeTopY: Float, val eyeBotY: Float,
+    val dragBiteCellX: Float, val dragBiteCellY: Float
 )
 
 private class BreedRigBitmaps(
     val sheet: Bitmap,
-    val torso: Bitmap
+    val torso: Bitmap,
+    val turnStrip: Bitmap?
 )
+
+private class PoseSolveOut {
+    var bodyPitchDeg: Float = 0f
+    var bodyPivotX: Float = 0f
+    var bodyPivotY: Float = 0f
+    var verticalBob: Float = 0f
+    var spineArch: Float = 0f
+    var tailDeg: Float = 0f
+    var neckDeg: Float = 0f
+    var earDeg: Float = 0f
+    var nHUp: Float = 0f; var nHLo: Float = 0f; var nHPaw: Float = 0f
+    var fHUp: Float = 0f; var fHLo: Float = 0f; var fHPaw: Float = 0f
+    var nFUp: Float = 0f; var nFLo: Float = 0f; var nFPaw: Float = 0f
+    var fFUp: Float = 0f; var fFLo: Float = 0f; var fFPaw: Float = 0f
+    var faceSign: Float = 1f
+    var squashX: Float = 1f
+    var squashY: Float = 1f
+    var bodyOriginY: Float = 0f
+}
 
 /**
  * Zero-allocation anatomical realistic renderer for the 6-breed dog pack and props.
@@ -278,9 +300,15 @@ class RealisticDogRenderer {
         shader = pawShadowGradient
     }
     private val fkPoint = FloatArray(2)
+    private val poseOut = PoseSolveOut()
+    private val ropeMeshVerts = FloatArray((ROPE_MESH_COLS + 1) * 2 * 2)
+    private val lipShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x7A090408
+    }
     private val mouthInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFF4B141E.toInt()
+        color = 0xEC2E0D14.toInt()
     }
     private val mouthTonguePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -365,8 +393,16 @@ class RealisticDogRenderer {
         R.drawable.dog_border_collie_rig,
         R.drawable.dog_chow_rig
     )
+    private val turnResIds = intArrayOf(
+        R.drawable.dog_grey_dane_turn,
+        R.drawable.dog_black_dane_turn,
+        R.drawable.dog_kangal_turn,
+        R.drawable.dog_pit_lab_turn,
+        R.drawable.dog_border_collie_turn,
+        R.drawable.dog_chow_turn
+    )
     private val rigSpecs = arrayOf(
-        // 0: Grey Great Dane (1600x1600 5x5 3-joint articulated Pixar-3D rig)
+        // 0: Grey Great Dane (1600x1600 5x5 3-joint articulated Pixar-3D rig + 9-angle turn strip + bed-drag)
         BreedRigSpec(
             aspect = 0.9902f,
             tailX = 0.215f, tailY = 0.415f,
@@ -376,8 +412,10 @@ class RealisticDogRenderer {
             fShX = 0.785f, fShY = 0.535f, fElbX = 0.775f, fElbY = 0.710f, fWriX = 0.785f, fWriY = 0.868f,
             neckX = 0.740f, neckY = 0.335f,
             jawX = 0.815f, jawY = 0.195f, jawTipX = 0.955f, jawTipY = 0.205f,
+            biteX = 0.915f, biteY = 0.202f,
             earX = 0.705f, earY = 0.065f,
-            eyeTopY = 0.035f, eyeBotY = 0.125f
+            eyeTopY = 0.035f, eyeBotY = 0.125f,
+            dragBiteCellX = 0.8984f, dragBiteCellY = 0.7260f
         ),
         // 1: Black Great Dane
         BreedRigSpec(
@@ -389,8 +427,10 @@ class RealisticDogRenderer {
             fShX = 0.795f, fShY = 0.540f, fElbX = 0.790f, fElbY = 0.735f, fWriX = 0.800f, fWriY = 0.878f,
             neckX = 0.740f, neckY = 0.340f,
             jawX = 0.810f, jawY = 0.175f, jawTipX = 0.955f, jawTipY = 0.210f,
+            biteX = 0.912f, biteY = 0.200f,
             earX = 0.715f, earY = 0.060f,
-            eyeTopY = 0.010f, eyeBotY = 0.112f
+            eyeTopY = 0.010f, eyeBotY = 0.112f,
+            dragBiteCellX = 0.9032f, dragBiteCellY = 0.6479f
         ),
         // 2: Kangal
         BreedRigSpec(
@@ -402,8 +442,10 @@ class RealisticDogRenderer {
             fShX = 0.755f, fShY = 0.585f, fElbX = 0.745f, fElbY = 0.750f, fWriX = 0.765f, fWriY = 0.878f,
             neckX = 0.710f, neckY = 0.345f,
             jawX = 0.790f, jawY = 0.245f, jawTipX = 0.955f, jawTipY = 0.275f,
+            biteX = 0.910f, biteY = 0.268f,
             earX = 0.690f, earY = 0.095f,
-            eyeTopY = 0.045f, eyeBotY = 0.155f
+            eyeTopY = 0.045f, eyeBotY = 0.155f,
+            dragBiteCellX = 0.9080f, dragBiteCellY = 0.6487f
         ),
         // 3: Black Pit/Lab
         BreedRigSpec(
@@ -415,21 +457,25 @@ class RealisticDogRenderer {
             fShX = 0.795f, fShY = 0.570f, fElbX = 0.790f, fElbY = 0.750f, fWriX = 0.800f, fWriY = 0.878f,
             neckX = 0.740f, neckY = 0.350f,
             jawX = 0.785f, jawY = 0.255f, jawTipX = 0.960f, jawTipY = 0.285f,
+            biteX = 0.908f, biteY = 0.278f,
             earX = 0.695f, earY = 0.080f,
-            eyeTopY = 0.030f, eyeBotY = 0.175f
+            eyeTopY = 0.030f, eyeBotY = 0.175f,
+            dragBiteCellX = 0.9080f, dragBiteCellY = 0.7293f
         ),
         // 4: Tri-Color Border Collie
         BreedRigSpec(
             aspect = 1.2178f,
-            tailX = 0.245f, tailY = 0.560f,
-            nHipX = 0.320f, nHipY = 0.580f, nHockX = 0.245f, nHockY = 0.755f, nAnkX = 0.245f, nAnkY = 0.880f,
-            fHipX = 0.440f, fHipY = 0.620f, fHockX = 0.385f, fHockY = 0.760f, fAnkX = 0.415f, fAnkY = 0.855f,
-            nShX = 0.640f, nShY = 0.590f, nElbX = 0.660f, nElbY = 0.765f, nWriX = 0.680f, nWriY = 0.895f,
-            fShX = 0.770f, fShY = 0.600f, fElbX = 0.780f, fElbY = 0.760f, fWriX = 0.800f, fWriY = 0.880f,
+            tailX = 0.295f, tailY = 0.545f,
+            nHipX = 0.365f, nHipY = 0.565f, nHockX = 0.335f, nHockY = 0.765f, nAnkX = 0.335f, nAnkY = 0.865f,
+            fHipX = 0.485f, fHipY = 0.625f, fHockX = 0.460f, fHockY = 0.765f, fAnkX = 0.475f, fAnkY = 0.850f,
+            nShX = 0.695f, nShY = 0.585f, nElbX = 0.700f, nElbY = 0.750f, nWriX = 0.715f, nWriY = 0.895f,
+            fShX = 0.795f, fShY = 0.600f, fElbX = 0.805f, fElbY = 0.755f, fWriX = 0.820f, fWriY = 0.875f,
             neckX = 0.770f, neckY = 0.370f,
             jawX = 0.820f, jawY = 0.285f, jawTipX = 0.960f, jawTipY = 0.305f,
+            biteX = 0.922f, biteY = 0.300f,
             earX = 0.745f, earY = 0.115f,
-            eyeTopY = 0.075f, eyeBotY = 0.215f
+            eyeTopY = 0.075f, eyeBotY = 0.215f,
+            dragBiteCellX = 0.8984f, dragBiteCellY = 0.7030f
         ),
         // 5: Smooth Chow
         BreedRigSpec(
@@ -441,13 +487,18 @@ class RealisticDogRenderer {
             fShX = 0.760f, fShY = 0.625f, fElbX = 0.770f, fElbY = 0.772f, fWriX = 0.785f, fWriY = 0.880f,
             neckX = 0.740f, neckY = 0.400f,
             jawX = 0.775f, jawY = 0.295f, jawTipX = 0.955f, jawTipY = 0.325f,
+            biteX = 0.905f, biteY = 0.316f,
             earX = 0.705f, earY = 0.145f,
-            eyeTopY = 0.115f, eyeBotY = 0.238f
+            eyeTopY = 0.115f, eyeBotY = 0.238f,
+            dragBiteCellX = 0.9176f, dragBiteCellY = 0.6146f
         )
     )
     private var bedBitmap: Bitmap? = null
     private var bedFrontBitmap: Bitmap? = null
     private var boneBitmap: Bitmap? = null
+    private var tennisBallBitmap: Bitmap? = null
+    private var squeakyPlushBitmap: Bitmap? = null
+    private var ropeTugBitmap: Bitmap? = null
     private var spritesAttempted = false
 
     private fun ensureSpritesLoaded() {
@@ -458,6 +509,9 @@ class RealisticDogRenderer {
         bedBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bed) } catch (_: Throwable) { null }
         bedFrontBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bed_front) } catch (_: Throwable) { null }
         boneBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_dog_bone) } catch (_: Throwable) { null }
+        tennisBallBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_tennis_ball) } catch (_: Throwable) { null }
+        squeakyPlushBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_squeaky_plush) } catch (_: Throwable) { null }
+        ropeTugBitmap = try { BitmapFactory.decodeResource(res, R.drawable.prop_rope_tug) } catch (_: Throwable) { null }
     }
 
     private val rigUseTick = LongArray(6)
@@ -467,12 +521,14 @@ class RealisticDogRenderer {
         val idx = breedIdx.coerceIn(0, 5)
         rigTickCounter++
         val existing = rigCaches[idx]
-        if (existing != null && !existing.sheet.isRecycled && !existing.torso.isRecycled) {
+        if (existing != null && !existing.sheet.isRecycled && !existing.torso.isRecycled &&
+            (existing.turnStrip == null || !existing.turnStrip.isRecycled)
+        ) {
             rigUseTick[idx] = rigTickCounter
             return existing
         }
         val ctx = CompanionRuntimeBus.appContext ?: return null
-        // Keep at most 4 decoded 1600x1600 atlases cached at once to keep background overlay RAM lean
+        // Keep at most 4 decoded atlases + turn strips cached at once to keep background overlay RAM lean
         var loadedCount = 0
         var oldestIdx = -1
         var oldestTick = Long.MAX_VALUE
@@ -488,6 +544,7 @@ class RealisticDogRenderer {
         }
         if (loadedCount >= 4 && oldestIdx >= 0 && oldestIdx != idx) {
             rigCaches[oldestIdx]?.let {
+                if (it.turnStrip != null && !it.turnStrip.isRecycled) it.turnStrip.recycle()
                 if (!it.torso.isRecycled) it.torso.recycle()
                 if (!it.sheet.isRecycled) it.sheet.recycle()
             }
@@ -499,9 +556,14 @@ class RealisticDogRenderer {
         } catch (_: Throwable) {
             null
         } ?: return null
+        val turnStrip = try {
+            BitmapFactory.decodeResource(ctx.resources, turnResIds[idx], rigDecodeOpts)
+        } catch (_: Throwable) {
+            null
+        }
         val cs = (sheet.width / RIG_COLS).coerceAtLeast(1)
         val torso = Bitmap.createBitmap(sheet, (CELL_TORSO % RIG_COLS) * cs, (CELL_TORSO / RIG_COLS) * cs, cs, cs)
-        val bundle = BreedRigBitmaps(sheet, torso)
+        val bundle = BreedRigBitmaps(sheet, torso, turnStrip)
         rigCaches[idx] = bundle
         rigUseTick[idx] = rigTickCounter
         return bundle
@@ -806,6 +868,277 @@ class RealisticDogRenderer {
         canvas.restore()
     }
 
+    fun computeBedDragDogX(breed: DogBreed, bedX: Float, moveDir: Float, baseUnit: Float): Float {
+        val spec = rigSpecs[breed.ordinal.coerceIn(0, 5)]
+        val bedDrawW = baseUnit * 2.45f
+        val targetH = baseUnit * 1.40f * breed.heightScale * BED_DRAG_SCALE
+        val drawW = targetH / 0.88f
+        val biteOffX = (spec.dragBiteCellX - 0.5f) * drawW
+        // Place dog so its lowered open jaws bite directly onto the leading quilted bolster rim
+        return bedX + moveDir * (bedDrawW * 0.40f + biteOffX)
+    }
+
+    private fun solveArticulatedPose(
+        dog: DogRenderState,
+        spec: BreedRigSpec,
+        baseUnit: Float,
+        out: PoseSolveOut
+    ) {
+        val depthScale = (1f + dog.depthLayer.coerceIn(-1f, 1f) * 0.048f)
+        val targetH = baseUnit * 1.40f * dog.breed.heightScale * depthScale
+        val drawH = targetH / 0.88f
+        val drawW = drawH
+        val fitH = if (spec.aspect >= 1f) 0.88f / spec.aspect else 0.88f
+        val fitW = if (spec.aspect >= 1f) 0.88f else 0.88f * spec.aspect
+        val fitX = (1f - fitW) * 0.5f
+        val fitY = 0.94f - fitH
+
+        fun lx(u: Float): Float = -drawW * 0.5f + (fitX + u * fitW) * drawW
+        fun ly(v: Float): Float = -drawH * 0.94f + (fitY + v * fitH) * drawH
+
+        val sp = dog.stridePhase
+        val gB = dog.gaitBlend.coerceIn(0f, 1f)
+        val walkMoveAmt = if (dog.action == DogAction.WALK || dog.action == DogAction.RUN ||
+            dog.action == DogAction.CARRY_TOY
+        ) {
+            min(1f, abs(dog.smoothVx) / (baseUnit * 0.45f).coerceAtLeast(1f))
+        } else 0f
+
+        var bodyPitchDeg = if (dog.action == DogAction.IDLE) 0f else dog.smoothTiltDeg
+        var bodyPivotX = 0f
+        var bodyPivotY = ly(0.55f)
+        var verticalBob = 0f
+        var spineArch = 0f
+        var tailDeg = sin(dog.tailPhase) * 14f
+        var neckDeg = dog.headLookPitchDeg * 0.52f - bodyPitchDeg * 0.35f
+        var earDeg = dog.earBounceDeg + sin(dog.tailPhase * 0.55f) * 3f
+
+        var nHUp = 0f; var nHLo = 0f; var nHPaw = 0f
+        var fHUp = 0f; var fHLo = 0f; var fHPaw = 0f
+        var nFUp = 0f; var nFLo = 0f; var nFPaw = 0f
+        var fFUp = 0f; var fFLo = 0f; var fFPaw = 0f
+
+        when (dog.action) {
+            DogAction.IDLE, DogAction.BARK -> {
+                // Strictly level upright stance: zero accidental tilting!
+                bodyPitchDeg = 0f
+                neckDeg = dog.headLookPitchDeg * 0.48f
+            }
+            DogAction.DIG -> {
+                // Pivot around hind-paw ground line so hind paws stay 100% grounded!
+                val dA = sin(dog.digPhase)
+                val dB = sin(dog.digPhase + PI.toFloat())
+                bodyPivotX = lx(spec.nAnkX)
+                bodyPivotY = 0f
+                bodyPitchDeg = 8.5f + dA * 1.6f
+                verticalBob = baseUnit * 0.025f
+                spineArch = 0.22f
+                nFUp = -22f + dA * 20f
+                nFLo = 22f + max(0f, -dA) * 24f
+                nFPaw = 18f + max(0f, -dA) * 22f
+                fFUp = -22f + dB * 20f
+                fFLo = 22f + max(0f, -dB) * 24f
+                fFPaw = 18f + max(0f, -dB) * 22f
+                nHUp = -6f; nHLo = 6f; nHPaw = 0f
+                fHUp = -4f; fHLo = 4f; fHPaw = 0f
+                neckDeg = 14f + dA * 3.5f
+                earDeg += 10f + dA * 6f
+                tailDeg = 16f + sin(dog.digPhase * 0.5f) * 15f
+            }
+            DogAction.PLAY_BOW -> {
+                // Pivot around hind-paw ground line -> front dips low while hind paws stay planted flat!
+                bodyPivotX = lx(spec.nAnkX)
+                bodyPivotY = 0f
+                bodyPitchDeg = 9.5f
+                verticalBob = baseUnit * 0.022f
+                spineArch = -0.30f
+                nFUp = -26f; nFLo = 38f; nFPaw = -22f
+                fFUp = -22f; fFLo = 34f; fFPaw = -18f
+                nHUp = -8f; nHLo = 8f; nHPaw = 0f
+                fHUp = -6f; fHLo = 6f; fHPaw = 0f
+                neckDeg = -9f
+                tailDeg = 22f + sin(dog.tailPhase * 1.45f) * 18f
+            }
+            DogAction.TUG_WAR -> {
+                // Braced lean-back stance anchored cleanly on hind-paw ground plane!
+                val pullWave = sin(dog.stridePhase * 1.8f + dog.tailPhase)
+                bodyPivotX = lx(spec.nAnkX)
+                bodyPivotY = 0f
+                bodyPitchDeg = -4.5f - abs(pullWave) * 2.0f
+                verticalBob = baseUnit * 0.018f
+                nFUp = -20f; nFLo = 16f; nFPaw = 10f
+                fFUp = -16f; fFLo = 14f; fFPaw = 8f
+                nHUp = -10f; nHLo = 12f; nHPaw = 4f
+                fHUp = -8f; fHLo = 10f; fHPaw = 2f
+                neckDeg = 5f + sin(dog.digPhase * 2.0f) * 7f
+                earDeg += sin(dog.digPhase * 2.0f) * 10f
+                tailDeg = 12f + sin(dog.tailPhase * 1.5f) * 14f
+            }
+            DogAction.PEE -> {
+                val pAmt = dog.peeStreamProgress.coerceIn(0f, 1f)
+                bodyPivotX = lx(spec.fAnkX)
+                bodyPivotY = 0f
+                bodyPitchDeg = -3.5f * pAmt
+                nHUp = -42f * pAmt
+                nHLo = 30f * pAmt
+                nHPaw = 20f * pAmt
+                fHUp = 4f * pAmt; fHLo = -2f * pAmt; fHPaw = -2f * pAmt
+                tailDeg = 10f + sin(dog.tailPhase) * 6f
+            }
+            DogAction.JUMP -> {
+                val vN = dog.jumpVyNorm.coerceIn(-1f, 1f)
+                bodyPitchDeg = dog.bodyPitchDeg
+                val takeoff = (-vN).coerceIn(0f, 1f)
+                val landing = vN.coerceIn(0f, 1f)
+                val apex = (1f - abs(vN)).coerceIn(0f, 1f)
+
+                spineArch = apex * 0.35f - takeoff * 0.25f
+
+                nFUp = -26f * takeoff - 20f * apex - 24f * landing
+                nFLo = 38f * takeoff + 32f * apex + 8f * landing
+                nFPaw = 32f * takeoff + 26f * apex - 12f * landing
+
+                fFUp = -20f * takeoff - 15f * apex - 18f * landing
+                fFLo = 34f * takeoff + 28f * apex + 10f * landing
+                fFPaw = 28f * takeoff + 22f * apex - 10f * landing
+
+                nHUp = 28f * takeoff + 22f * apex - 12f * landing
+                nHLo = -12f * takeoff - 4f * apex + 18f * landing
+                nHPaw = -18f * takeoff - 10f * apex + 14f * landing
+
+                fHUp = 24f * takeoff + 16f * apex - 8f * landing
+                fHLo = -10f * takeoff - 2f * apex + 16f * landing
+                fHPaw = -14f * takeoff - 8f * apex + 12f * landing
+
+                earDeg += -12f * takeoff - 6f * apex + 10f * landing
+                tailDeg = -14f * takeoff - 8f * apex + 10f * landing
+            }
+            else -> {
+                if (walkMoveAmt > 0.04f) {
+                    val walkToTrot = (gB * 2f).coerceIn(0f, 1f)
+                    val trotToGallop = ((gB - 0.5f) * 2f).coerceIn(0f, 1f)
+
+                    val phNF = sp
+                    val phFF = sp + PI.toFloat() * (1f - trotToGallop * 0.78f)
+                    val phNH = sp + (4.712f * (1f - walkToTrot) + PI.toFloat() * walkToTrot) * (1f - trotToGallop) + 2.65f * trotToGallop
+                    val phFH = sp + (1.571f * (1f - walkToTrot) + 0.0f * walkToTrot) * (1f - trotToGallop) + 3.25f * trotToGallop
+
+                    val swingAmpF = (17f + gB * 13f) * walkMoveAmt
+                    val swingAmpH = (16f + gB * 12f) * walkMoveAmt
+
+                    fun solveFrontLeg(ph: Float): Triple<Float, Float, Float> {
+                        val s = sin(ph)
+                        val c = cos(ph)
+                        val swingLift = max(0f, -c)
+                        val reachOut = max(0f, -s)
+                        val pushOff = max(0f, s)
+
+                        val up = s * swingAmpF
+                        // Clamped clean elbow flexion -> zero joint corners with widened ball-caps!
+                        val lo = ((swingLift * (22f + gB * 11f) - reachOut * (6f + gB * 3f)) * walkMoveAmt).coerceIn(-12f, 34f)
+                        val flatStancePaw = -(up + lo) * 0.85f - pushOff * 11f * walkMoveAmt
+                        val swingFlexPaw = (24f + gB * 12f) * swingLift * walkMoveAmt
+                        val paw = flatStancePaw * (1f - swingLift) + swingFlexPaw * swingLift
+                        return Triple(up, lo, paw)
+                    }
+
+                    fun solveHindLeg(ph: Float): Triple<Float, Float, Float> {
+                        val s = sin(ph)
+                        val c = cos(ph)
+                        val swingLift = max(0f, -c)
+                        val pushOff = max(0f, s)
+
+                        val up = s * swingAmpH
+                        // Clamped clean hock flexion -> zero joint notches!
+                        val lo = ((swingLift * (16f + gB * 8f) - pushOff * (8f + gB * 5f)) * walkMoveAmt).coerceIn(-14f, 24f)
+                        val flatStancePaw = -(up + lo) * 0.82f - pushOff * (12f + gB * 7f) * walkMoveAmt
+                        val swingFlexPaw = (16f + gB * 10f) * swingLift * walkMoveAmt
+                        val paw = flatStancePaw * (1f - swingLift) + swingFlexPaw * swingLift
+                        return Triple(up, lo, paw)
+                    }
+
+                    val nf = solveFrontLeg(phNF); nFUp = nf.first; nFLo = nf.second; nFPaw = nf.third
+                    val ff = solveFrontLeg(phFF); fFUp = ff.first; fFLo = ff.second; fFPaw = ff.third
+                    val nh = solveHindLeg(phNH);  nHUp = nh.first; nHLo = nh.second; nHPaw = nh.third
+                    val fh = solveHindLeg(phFH);  fHUp = fh.first; fHLo = fh.second; fHPaw = fh.third
+
+                    val bobWave = if (gB > 0.55f) -abs(sin(sp)) else -abs(sin(sp)) * 0.65f
+                    verticalBob = bobWave * baseUnit * (0.032f + gB * 0.042f) * walkMoveAmt
+                    // Subtle natural stride rock (±0.9° walk to ±2.2° gallop) instead of heavy body tilt!
+                    bodyPitchDeg = sin(sp) * (0.9f + gB * 1.3f) * walkMoveAmt
+                    spineArch = sin(sp + 0.5f) * (0.14f + gB * 0.24f) * walkMoveAmt
+                    earDeg += cos(sp) * (4f + gB * 6f) * walkMoveAmt
+                } else {
+                    bodyPitchDeg = 0f
+                }
+            }
+        }
+
+        // Pre-jump anticipation crouch overlay (pivoted near ground, paws stay flat!)
+        val prep = dog.jumpAnticipation.coerceIn(0f, 1f)
+        if (prep > 0.02f) {
+            verticalBob += prep * baseUnit * 0.065f
+            bodyPivotX = lx(spec.nAnkX)
+            bodyPivotY = 0f
+            bodyPitchDeg += prep * 4.5f
+            spineArch += prep * 0.30f
+            nFUp -= prep * 12f; nFLo += prep * 22f; nFPaw -= prep * 10f
+            fFUp -= prep * 10f; fFLo += prep * 20f; fFPaw -= prep * 10f
+            nHUp -= prep * 14f; nHLo += prep * 22f; nHPaw -= prep * 8f
+            fHUp -= prep * 12f; fHLo += prep * 20f; fHPaw -= prep * 8f
+            neckDeg -= prep * 5f
+            earDeg -= prep * 8f
+        }
+
+        // Expressive Barking overlay (head lifts & stomach tucks — body stays solidly grounded!)
+        val bp = dog.barkPulse.coerceIn(0f, 1f)
+        if (bp > 0.02f) {
+            neckDeg -= bp * 11f
+            earDeg -= bp * 12f
+            tailDeg += sin(dog.tailPhase * 1.6f) * 10f * bp
+        }
+
+        // Landing absorption knee-bend cushion
+        val ls = dog.landSquash.coerceIn(0f, 1f)
+        if (ls > 0.02f) {
+            verticalBob += ls * baseUnit * 0.05f
+            nFUp -= ls * 8f; nFLo += ls * 14f; nFPaw -= ls * 6f
+            fFUp -= ls * 8f; fFLo += ls * 14f; fFPaw -= ls * 6f
+            nHUp -= ls * 8f; nHLo += ls * 14f; nHPaw -= ls * 6f
+            fHUp -= ls * 8f; fHLo += ls * 14f; fHPaw -= ls * 6f
+        }
+
+        val turnT = dog.turnProgress.coerceIn(0f, 1f)
+        val faceSign = if (turnT < 0.5f) {
+            if (dog.turnStartFacing >= 0f) 1f else -1f
+        } else {
+            if (dog.facing >= 0f) 1f else -1f
+        }
+
+        val breathMult = if (dog.action == DogAction.IDLE) 1f + sin(dog.breathPhase) * 0.012f else 1f
+        val squashY = ((1f - ls * 0.06f - prep * 0.05f) * breathMult).coerceIn(0.88f, 1.06f)
+        val squashX = 1f / squashY.coerceAtLeast(0.82f)
+        val turnStepHopY = if (turnT < 0.999f) -abs(sin(turnT * 2f * PI.toFloat())) * baseUnit * 0.022f else 0f
+        val crouchLiftY = if (dog.action == DogAction.IDLE) 0f else dog.crouchAmount * drawH * 0.024f
+
+        out.bodyPitchDeg = bodyPitchDeg
+        out.bodyPivotX = bodyPivotX
+        out.bodyPivotY = bodyPivotY
+        out.verticalBob = verticalBob
+        out.spineArch = spineArch
+        out.tailDeg = tailDeg
+        out.neckDeg = neckDeg
+        out.earDeg = earDeg
+        out.nHUp = nHUp; out.nHLo = nHLo; out.nHPaw = nHPaw
+        out.fHUp = fHUp; out.fHLo = fHLo; out.fHPaw = fHPaw
+        out.nFUp = nFUp; out.nFLo = nFLo; out.nFPaw = nFPaw
+        out.fFUp = fFUp; out.fFLo = fFLo; out.fFPaw = fFPaw
+        out.faceSign = faceSign
+        out.squashX = squashX
+        out.squashY = squashY
+        out.bodyOriginY = dog.y + dog.laneOffsetY + verticalBob + turnStepHopY + crouchLiftY
+    }
+
     fun computeMouthWorldPosition(dog: DogRenderState, baseUnit: Float) {
         val breedIdx = dog.breed.ordinal.coerceIn(0, 5)
         val spec = rigSpecs[breedIdx]
@@ -817,11 +1150,82 @@ class RealisticDogRenderer {
         val fitW = if (spec.aspect >= 1f) 0.88f else 0.88f * spec.aspect
         val fitX = (1f - fitW) * 0.5f
         val fitY = 0.94f - fitH
-        val tipLocalX = -drawW * 0.5f + (fitX + spec.jawTipX * fitW) * drawW
-        val tipLocalY = -drawH * 0.94f + (fitY + spec.jawTipY * fitH) * drawH + dog.crouchAmount * drawH * 0.042f
-        val faceSign = if (dog.facing >= 0f) 1f else -1f
-        dog.mouthWorldX = dog.x + faceSign * tipLocalX
-        dog.mouthWorldY = dog.y + dog.laneOffsetY + tipLocalY
+
+        fun lx(u: Float): Float = -drawW * 0.5f + (fitX + u * fitW) * drawW
+        fun ly(v: Float): Float = -drawH * 0.94f + (fitY + v * fitH) * drawH
+
+        solveArticulatedPose(dog, spec, baseUnit, poseOut)
+
+        // Exact forward transform matching drawArticulatedDog(): bite -> neckRot -> bodyRot -> scale -> translate!
+        var px = lx(spec.biteX)
+        var py = ly(spec.biteY)
+
+        if (abs(poseOut.neckDeg) > 0.05f) {
+            val nx = lx(spec.neckX)
+            val ny = ly(spec.neckY)
+            val r = poseOut.neckDeg * 0.017453292f
+            val c = cos(r); val s = sin(r)
+            val dx = px - nx; val dy = py - ny
+            px = nx + dx * c - dy * s
+            py = ny + dx * s + dy * c
+        }
+        if (abs(poseOut.bodyPitchDeg) > 0.05f) {
+            val r = poseOut.bodyPitchDeg * 0.017453292f
+            val c = cos(r); val s = sin(r)
+            val dx = px - poseOut.bodyPivotX; val dy = py - poseOut.bodyPivotY
+            px = poseOut.bodyPivotX + dx * c - dy * s
+            py = poseOut.bodyPivotY + dx * s + dy * c
+        }
+
+        dog.mouthWorldX = dog.x + px * poseOut.faceSign * poseOut.squashX
+        dog.mouthWorldY = poseOut.bodyOriginY + py * poseOut.squashY
+    }
+
+    /**
+     * Overlays the sculpted 3D upper snout & upper lip (Cell 23) directly ON TOP of stretched
+     * 2-dog tug-of-war ropes so the rope visibly enters inside BOTH dogs' mouths!
+     */
+    fun drawUpperMuzzleCapOverlay(canvas: Canvas, dog: DogRenderState, baseUnit: Float) {
+        if (dog.action == DogAction.SLEEP || dog.action == DogAction.DRAG_BED || dog.bedPulling) return
+        if (dog.turnProgress < 0.999f) return
+        val breedIdx = dog.breed.ordinal.coerceIn(0, 5)
+        val rigBmp = getBreedRig(breedIdx) ?: return
+        val spec = rigSpecs[breedIdx]
+        val sheet = rigBmp.sheet
+        val cellSize = (sheet.width / RIG_COLS).coerceAtLeast(1)
+
+        val depthScale = (1f + dog.depthLayer.coerceIn(-1f, 1f) * 0.048f)
+        val isBgLane = dog.depthLayer < -0.25f
+        val mainPaint = if (isBgLane) bgLanePaint else spritePaint
+
+        val targetH = baseUnit * 1.40f * dog.breed.heightScale * depthScale
+        val drawH = targetH / 0.88f
+        val drawW = drawH
+        val fitH = if (spec.aspect >= 1f) 0.88f / spec.aspect else 0.88f
+        val fitW = if (spec.aspect >= 1f) 0.88f else 0.88f * spec.aspect
+        val fitX = (1f - fitW) * 0.5f
+        val fitY = 0.94f - fitH
+        fun lx(u: Float): Float = -drawW * 0.5f + (fitX + u * fitW) * drawW
+        fun ly(v: Float): Float = -drawH * 0.94f + (fitY + v * fitH) * drawH
+
+        solveArticulatedPose(dog, spec, baseUnit, poseOut)
+
+        canvas.save()
+        canvas.translate(dog.x, poseOut.bodyOriginY)
+        canvas.scale(poseOut.faceSign * poseOut.squashX, poseOut.squashY)
+        if (abs(poseOut.bodyPitchDeg) > 0.1f) {
+            canvas.rotate(poseOut.bodyPitchDeg, poseOut.bodyPivotX, poseOut.bodyPivotY)
+        }
+        if (abs(poseOut.neckDeg) > 0.1f) {
+            canvas.rotate(poseOut.neckDeg, lx(spec.neckX), ly(spec.neckY))
+        }
+        val col = CELL_UPPER_MUZZLE_CAP % RIG_COLS
+        val row = CELL_UPPER_MUZZLE_CAP / RIG_COLS
+        srcRect.set(col * cellSize, row * cellSize, (col + 1) * cellSize, (row + 1) * cellSize)
+        dstRect.set(-drawW * 0.5f, -drawH * 0.94f, drawW * 0.5f, drawH * 0.06f)
+        mainPaint.alpha = 255
+        canvas.drawBitmap(sheet, srcRect, dstRect, mainPaint)
+        canvas.restore()
     }
 
     fun drawToy(canvas: Canvas, toy: DogToyProp, baseUnit: Float) {
@@ -829,20 +1233,45 @@ class RealisticDogRenderer {
         ensureSpritesLoaded()
         when (toy.type) {
             ToyType.TENNIS_BALL -> {
-                val r = baseUnit * 0.125f
-                // Subtle shadow if close to floor
+                val r = baseUnit * 0.148f
+                val bmp = tennisBallBitmap
                 canvas.save()
                 canvas.translate(toy.x, toy.y)
                 canvas.rotate(toy.rotationDeg)
-                canvas.drawCircle(0f, 0f, r, ballYellowPaint)
-                canvas.drawCircle(r * 0.14f, r * 0.16f, r * 0.82f, ballShadePaint)
-                canvas.drawCircle(-r * 0.10f, -r * 0.12f, r * 0.78f, ballYellowPaint)
-                ballSeamPaint.strokeWidth = max(1.4f, baseUnit * 0.032f)
-                rect.set(-r * 0.95f, -r * 0.55f, r * 0.95f, r * 0.55f)
-                canvas.drawArc(rect, -35f, 160f, false, ballSeamPaint)
+                if (bmp != null && !bmp.isRecycled) {
+                    srcRect.set(0, 0, bmp.width, bmp.height)
+                    dstRect.set(-r, -r, r, r)
+                    spritePaint.alpha = 255
+                    canvas.drawBitmap(bmp, srcRect, dstRect, spritePaint)
+                } else {
+                    canvas.drawCircle(0f, 0f, r, ballYellowPaint)
+                    canvas.drawCircle(r * 0.14f, r * 0.16f, r * 0.82f, ballShadePaint)
+                    canvas.drawCircle(-r * 0.10f, -r * 0.12f, r * 0.78f, ballYellowPaint)
+                    ballSeamPaint.strokeWidth = max(1.4f, baseUnit * 0.032f)
+                    rect.set(-r * 0.95f, -r * 0.55f, r * 0.95f, r * 0.55f)
+                    canvas.drawArc(rect, -35f, 160f, false, ballSeamPaint)
+                }
                 canvas.restore()
             }
             ToyType.ROPE_TUG -> {
+                val bmp = ropeTugBitmap
+                // Free resting rope on floor
+                if (toy.holderIdxA < 0 && toy.holderIdxB < 0) {
+                    val rw = baseUnit * 0.92f
+                    val rh = if (bmp != null && bmp.width > 0) rw * (bmp.height.toFloat() / bmp.width.toFloat()) else baseUnit * 0.30f
+                    canvas.save()
+                    canvas.translate(toy.x, toy.y)
+                    canvas.rotate(toy.rotationDeg * 0.25f)
+                    if (bmp != null && !bmp.isRecycled) {
+                        srcRect.set(0, 0, bmp.width, bmp.height)
+                        dstRect.set(-rw * 0.5f, -rh * 0.5f, rw * 0.5f, rh * 0.5f)
+                        spritePaint.alpha = 255
+                        canvas.drawBitmap(bmp, srcRect, dstRect, spritePaint)
+                    }
+                    canvas.restore()
+                    return
+                }
+                // Stretched 2-dog Tug-of-War 3D braided rope warped along catenary curve!
                 val ax = toy.endAx
                 val ay = toy.endAy
                 val bx = toy.endBx
@@ -851,87 +1280,67 @@ class RealisticDogRenderer {
                 val dy = by - ay
                 val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
                 val midX = (ax + bx) * 0.5f
-                val midY = (ay + by) * 0.5f + max(0f, baseUnit * 0.12f - abs(dx) * 0.04f)
+                val midY = (ay + by) * 0.5f + max(0f, baseUnit * 0.11f - abs(dx) * 0.035f)
+                if (bmp != null && !bmp.isRecycled) {
+                    val halfH = (baseUnit * 0.165f).coerceAtMost(len * 0.24f)
+                    var vi = 0
+                    for (row in 0..1) {
+                        val sideSign = if (row == 0) -1f else 1f
+                        for (c in 0..ROPE_MESH_COLS) {
+                            val t = c.toFloat() / ROPE_MESH_COLS.toFloat()
+                            val omt = 1f - t
+                            val cx = omt * omt * ax + 2f * omt * t * midX + t * t * bx
+                            val cy = omt * omt * ay + 2f * omt * t * midY + t * t * by
+                            val tx = 2f * omt * (midX - ax) + 2f * t * (bx - midX)
+                            val ty = 2f * omt * (midY - ay) + 2f * t * (by - midY)
+                            val tLen = hypot(tx.toDouble(), ty.toDouble()).toFloat().coerceAtLeast(1f)
+                            val nx = -ty / tLen
+                            val ny = tx / tLen
+                            ropeMeshVerts[vi++] = cx + nx * halfH * sideSign
+                            ropeMeshVerts[vi++] = cy + ny * halfH * sideSign
+                        }
+                    }
+                    spritePaint.alpha = 255
+                    canvas.drawBitmapMesh(bmp, ROPE_MESH_COLS, 1, ropeMeshVerts, 0, null, 0, spritePaint)
+                    return
+                }
+                // Vector fallback if rope bitmap missing
                 val thick = max(2.6f, baseUnit * 0.075f)
-
                 ropeOutlinePaint.strokeWidth = thick * 1.48f
                 ropeCreamPaint.strokeWidth = thick * 1.05f
-                ropeStrandPaint.strokeWidth = max(1.3f, thick * 0.34f)
-                ropeTasselPaint.strokeWidth = max(1.1f, thick * 0.24f)
-                ropeKnotStrokePaint.strokeWidth = max(1.2f, thick * 0.28f)
-
-                // Soft rope spline body + crisp outline
                 path.reset()
                 path.moveTo(ax, ay)
                 path.quadTo(midX, midY, bx, by)
                 canvas.drawPath(path, ropeOutlinePaint)
                 canvas.drawPath(path, ropeCreamPaint)
-
-                // Braided diagonal helix twists along the bezier curve
-                val steps = 9
-                for (i in 1 until steps) {
-                    val t = i.toFloat() / steps.toFloat()
-                    val omt = 1f - t
-                    val cx = omt * omt * ax + 2f * omt * t * midX + t * t * bx
-                    val cy = omt * omt * ay + 2f * omt * t * midY + t * t * by
-                    val tx = (2f * omt * (midX - ax) + 2f * t * (bx - midX)) / len
-                    val ty = (2f * omt * (midY - ay) + 2f * t * (by - midY)) / len
-                    val nx = -ty
-                    val ny = tx
-                    val hw = thick * 0.44f
-                    val sl = thick * 0.28f
-                    canvas.drawLine(cx - nx * hw - tx * sl, cy - ny * hw - ty * sl, cx + nx * hw + tx * sl, cy + ny * hw + ty * sl, ropeStrandPaint)
-                }
-
-                // Frayed cotton tassels + double-loop knots at both ends
-                val endDirAx = -(midX - ax) / hypot((midX - ax).toDouble(), (midY - ay).toDouble()).toFloat().coerceAtLeast(1f)
-                val endDirAy = -(midY - ay) / hypot((midX - ax).toDouble(), (midY - ay).toDouble()).toFloat().coerceAtLeast(1f)
-                val endDirBx = (bx - midX) / hypot((bx - midX).toDouble(), (by - midY).toDouble()).toFloat().coerceAtLeast(1f)
-                val endDirBy = (by - midY) / hypot((bx - midX).toDouble(), (by - midY).toDouble()).toFloat().coerceAtLeast(1f)
-                val knotR = thick * 0.78f
-                val tLen = thick * 1.45f
-
-                for (f in -1..1) {
-                    val spread = f * 0.42f
-                    val fax = ax + endDirAx * tLen - endDirAy * tLen * spread
-                    val fay = ay + endDirAy * tLen + endDirAx * tLen * spread
-                    canvas.drawLine(ax, ay, fax, fay, ropeOutlinePaint)
-                    canvas.drawLine(ax, ay, fax, fay, ropeTasselPaint)
-                    val fbx = bx + endDirBx * tLen - endDirBy * tLen * spread
-                    val fby = by + endDirBy * tLen + endDirBx * tLen * spread
-                    canvas.drawLine(bx, by, fbx, fby, ropeOutlinePaint)
-                    canvas.drawLine(bx, by, fbx, fby, ropeTasselPaint)
-                }
-
-                canvas.drawCircle(ax, ay, knotR, ropeKnotPaint)
-                canvas.drawCircle(ax, ay, knotR, ropeKnotStrokePaint)
-                canvas.drawCircle(bx, by, knotR, ropeKnotPaint)
-                canvas.drawCircle(bx, by, knotR, ropeKnotStrokePaint)
             }
             ToyType.SQUEAKY_PLUSH -> {
-                val rx = baseUnit * 0.22f
-                val ry = baseUnit * 0.12f
-                val squash = 1f + sin(toy.tugPullPhase * 12f) * 0.12f
-                plushInkPaint.strokeWidth = max(1.5f, baseUnit * 0.04f)
+                val bmp = squeakyPlushBitmap
+                val squash = 1f + sin(toy.tugPullPhase * 12f) * 0.10f
+                val pw = baseUnit * 0.46f
+                val ph = if (bmp != null && bmp.width > 0) pw * (bmp.height.toFloat() / bmp.width.toFloat()) else baseUnit * 0.28f
                 canvas.save()
                 canvas.translate(toy.x, toy.y)
-                canvas.rotate(toy.rotationDeg)
+                canvas.rotate(toy.rotationDeg * 0.35f)
                 canvas.scale(squash, 1f / squash)
-                // Cute squeaky plush bone-star bunny!
-                rect.set(-rx, -ry, rx, ry)
-                canvas.drawRoundRect(rect, ry * 0.9f, ry * 0.9f, plushTealPaint)
-                canvas.drawRoundRect(rect, ry * 0.9f, ry * 0.9f, plushInkPaint)
-                rect.set(-rx * 0.52f, -ry * 0.58f, rx * 0.52f, ry * 0.58f)
-                canvas.drawOval(rect, plushBellyPaint)
-                // Little plush ears on left end
-                canvas.drawCircle(-rx * 0.65f, -ry * 0.78f, ry * 0.44f, plushTealPaint)
-                canvas.drawCircle(-rx * 0.65f, -ry * 0.78f, ry * 0.44f, plushInkPaint)
-                canvas.drawCircle(rx * 0.55f, -ry * 0.12f, ry * 0.18f, plushInkPaint)
+                if (bmp != null && !bmp.isRecycled) {
+                    srcRect.set(0, 0, bmp.width, bmp.height)
+                    dstRect.set(-pw * 0.5f, -ph * 0.5f, pw * 0.5f, ph * 0.5f)
+                    spritePaint.alpha = 255
+                    canvas.drawBitmap(bmp, srcRect, dstRect, spritePaint)
+                } else {
+                    val rx = baseUnit * 0.22f
+                    val ry = baseUnit * 0.12f
+                    plushInkPaint.strokeWidth = max(1.5f, baseUnit * 0.04f)
+                    rect.set(-rx, -ry, rx, ry)
+                    canvas.drawRoundRect(rect, ry * 0.9f, ry * 0.9f, plushTealPaint)
+                    canvas.drawRoundRect(rect, ry * 0.9f, ry * 0.9f, plushInkPaint)
+                }
                 if (toy.squeakFlash > 0.08f) {
                     barkWavePaint.strokeWidth = max(1.4f, baseUnit * 0.045f)
                     barkWavePaint.alpha = (toy.squeakFlash * 220f).toInt().coerceIn(0, 255)
-                    canvas.drawLine(0f, -ry * 1.4f, -rx * 0.3f, -ry * 2.1f, barkWavePaint)
-                    canvas.drawLine(rx * 0.35f, -ry * 1.4f, rx * 0.75f, -ry * 2.0f, barkWavePaint)
+                    canvas.drawLine(0f, -ph * 0.65f, -pw * 0.14f, -ph * 0.98f, barkWavePaint)
+                    canvas.drawLine(pw * 0.16f, -ph * 0.65f, pw * 0.34f, -ph * 0.94f, barkWavePaint)
                 }
                 canvas.restore()
             }
@@ -1045,6 +1454,41 @@ class RealisticDogRenderer {
             return
         }
 
+        // Dedicated 3D Braced Low-Reach Bed-Drag Pose (Cell 24): all 4 paws planted flat, jaws gripping bed bolster!
+        if (dog.action == DogAction.DRAG_BED || dog.bedPulling) {
+            val faceSign = if (dog.facing >= 0f) 1f else -1f
+            val targetH = baseUnit * 1.40f * dog.breed.heightScale * BED_DRAG_SCALE * depthScale
+            val drawH = targetH / 0.88f
+            val drawW = drawH
+            val p = dog.bedPullPhase.coerceIn(0f, 1f)
+            val heave = if (p < 0.58f) sin((p / 0.58f) * PI.toFloat()) else 0f
+            val strainX = 1f + heave * 0.024f
+            val strainY = 1f - heave * 0.016f
+            val stepShiftY = -abs(sin(p * 2f * PI.toFloat())) * baseUnit * 0.016f
+            val floorY = dog.y + dog.laneOffsetY
+
+            // 4 grounded contact shadows directly under braced paws (zero floating!)
+            drawPawContactShadow(canvas, dog.x - drawW * 0.30f * faceSign, floorY, 0f, baseUnit, isFar = false, depthScale = depthScale)
+            drawPawContactShadow(canvas, dog.x - drawW * 0.14f * faceSign, floorY, 0f, baseUnit, isFar = true, depthScale = depthScale)
+            drawPawContactShadow(canvas, dog.x + drawW * 0.10f * faceSign, floorY, 0f, baseUnit, isFar = false, depthScale = depthScale)
+            drawPawContactShadow(canvas, dog.x + drawW * 0.24f * faceSign, floorY, 0f, baseUnit, isFar = true, depthScale = depthScale)
+
+            canvas.save()
+            canvas.translate(dog.x, floorY + stepShiftY)
+            canvas.scale(faceSign * strainX, strainY)
+            srcRect.set(
+                (CELL_BED_DRAG % RIG_COLS) * cellSize,
+                (CELL_BED_DRAG / RIG_COLS) * cellSize,
+                (CELL_BED_DRAG % RIG_COLS + 1) * cellSize,
+                (CELL_BED_DRAG / RIG_COLS + 1) * cellSize
+            )
+            dstRect.set(-drawW * 0.5f, -drawH * 0.94f, drawW * 0.5f, drawH * 0.06f)
+            mainPaint.alpha = 255
+            canvas.drawBitmap(sheet, srcRect, dstRect, mainPaint)
+            canvas.restore()
+            return
+        }
+
         val targetH = baseUnit * 1.40f * dog.breed.heightScale * depthScale
         val drawH = targetH / 0.88f
         val drawW = drawH
@@ -1056,277 +1500,124 @@ class RealisticDogRenderer {
         fun lx(u: Float): Float = -drawW * 0.5f + (fitX + u * fitW) * drawW
         fun ly(v: Float): Float = -drawH * 0.94f + (fitY + v * fitH) * drawH
 
-        // ---- TRUE 3D FRONT-3/4 TURNAROUND PIVOT (Replaces flat paper-card flip!) ----
+        // ---- 9-ANGLE SMOOTH 3D TURNAROUND (+90° -> +67.5° -> +45° -> +22.5° -> 0° -> -22.5° -> -45° -> -67.5° -> -90°) ----
+        val turnStrip = rigBmp.turnStrip
         val turnT = dog.turnProgress.coerceIn(0f, 1f)
-        val frontMix = if (turnT < 0.999f) {
-            // Smooth bell peaking at 1.0 during middle 40% of turn!
-            val bell = sin(turnT * PI.toFloat())
-            ((bell - 0.30f) / 0.45f).coerceIn(0f, 1f)
-        } else {
-            dog.frontLookBlend.coerceIn(0f, 1f)
+        val turnStepHopY = if (turnT < 0.999f) -abs(sin(turnT * 2f * PI.toFloat())) * baseUnit * 0.022f else 0f
+
+        fun drawTurnStripFrame(frameSlot: Int, flipSign: Float, alpha: Int, yOff: Float, scaleY: Float) {
+            if (alpha <= 5 || turnStrip == null || turnStrip.isRecycled) return
+            val tcs = (turnStrip.width / 4).coerceAtLeast(1)
+            val slot = frameSlot.coerceIn(0, 3)
+            canvas.save()
+            canvas.translate(dog.x, dog.y + dog.laneOffsetY + yOff)
+            canvas.scale(flipSign, scaleY)
+            srcRect.set(slot * tcs, 0, (slot + 1) * tcs, turnStrip.height)
+            dstRect.set(-drawW * 0.5f, -drawH * 0.94f, drawW * 0.5f, drawH * 0.06f)
+            mainPaint.alpha = alpha.coerceIn(0, 255)
+            canvas.drawBitmap(turnStrip, srcRect, dstRect, mainPaint)
+            canvas.restore()
         }
 
-        val turnStepHopY = if (turnT < 0.999f) -sin(turnT * PI.toFloat()) * baseUnit * 0.065f else 0f
+        // Map keyframe index 1..7 onto (turnStripSlot 0..3, horizontal flip relative to startSign)
+        fun turnSlotForKey(k: Int): Int = when (k) {
+            1, 7 -> 0 // +67.5° / -67.5°
+            2, 6 -> 1 // +45.0° / -45.0°
+            3, 5 -> 2 // +22.5° / -22.5°
+            else -> 3 // 0.0° dead-front
+        }
 
-        // When squarely in the front-3/4 view (mid-turn or looking out at the user), render Cell 19 with lively 3D sway!
-        if (frontMix >= 0.96f) {
-            val dirSign = if (turnT < 0.5f) {
-                if (dog.turnStartFacing >= 0f) 1f else -1f
-            } else {
-                if (dog.facing >= 0f) 1f else -1f
-            }
-            val breathY = 1f + sin(dog.breathPhase) * 0.016f
-            val gentleYawX = if (turnT < 0.999f) {
-                val pivot = (turnT - 0.5f) * 2f // -1..+1
-                (1f - abs(pivot) * 0.08f) * dirSign
-            } else {
-                dirSign
-            }
-            // Per-paw grounded contact shadows beneath front-3/4 stance
+        var sideAlpha = 255
+        var edgeTurnSlot = -1
+        var edgeTurnSign = 1f
+        var edgeTurnAlpha = 0
+
+        if (turnT < 0.999f && turnStrip != null && !turnStrip.isRecycled) {
+            val startSign = if (dog.turnStartFacing >= 0f) 1f else -1f
+            val pos = (turnT * 8f).coerceIn(0f, 8f)
+            val breathY = 1f + sin(dog.breathPhase) * 0.012f
             val gY = dog.groundY + dog.laneOffsetY
             val airL = max(0f, dog.groundY - dog.y)
-            drawPawContactShadow(canvas, dog.x - drawW * 0.12f, gY, airL, baseUnit, isFar = false, depthScale = depthScale)
-            drawPawContactShadow(canvas, dog.x + drawW * 0.12f, gY, airL, baseUnit, isFar = false, depthScale = depthScale)
-            drawPawContactShadow(canvas, dog.x - drawW * 0.24f * dirSign, gY, airL, baseUnit, isFar = true, depthScale = depthScale)
 
-            canvas.save()
-            canvas.translate(dog.x, dog.y + dog.laneOffsetY + turnStepHopY)
-            canvas.scale(gentleYawX, breathY)
-            srcRect.set(
-                (CELL_TURN_FRONT % RIG_COLS) * cellSize,
-                (CELL_TURN_FRONT / RIG_COLS) * cellSize,
-                (CELL_TURN_FRONT % RIG_COLS + 1) * cellSize,
-                (CELL_TURN_FRONT / RIG_COLS + 1) * cellSize
-            )
-            dstRect.set(-drawW * 0.5f, -drawH * 0.94f, drawW * 0.5f, drawH * 0.06f)
-            mainPaint.alpha = 255
-            canvas.drawBitmap(sheet, srcRect, dstRect, mainPaint)
-            canvas.restore()
-            return
-        }
+            if (pos in 1.0f..7.0f) {
+                // Pure 9-frame 3D turnaround across interior 22.5° increments!
+                val kA = pos.toInt().coerceIn(1, 6)
+                val kB = kA + 1
+                val f = (pos - kA).coerceIn(0f, 1f)
+                val sm = f * f * (3f - 2f * f)
+                val signA = if (kA <= 4) startSign else -startSign
+                val signB = if (kB <= 4) startSign else -startSign
 
-        // ---- 60-120 FPS BIOMECHANICAL 3-JOINT LEG & FLEXIBLE PAW KINEMATICS ----
-        val sp = dog.stridePhase
-        val gB = dog.gaitBlend.coerceIn(0f, 1f) // 0 = 4-beat walk, 0.5 = diagonal trot, 1.0 = athletic gallop
-        val walkMoveAmt = if (dog.action == DogAction.WALK || dog.action == DogAction.RUN ||
-            dog.action == DogAction.DRAG_BED || dog.action == DogAction.CARRY_TOY
-        ) {
-            min(1f, abs(dog.smoothVx) / (baseUnit * 0.45f).coerceAtLeast(1f))
-        } else 0f
+                drawPawContactShadow(canvas, dog.x - drawW * 0.13f, gY, airL, baseUnit, isFar = false, depthScale = depthScale)
+                drawPawContactShadow(canvas, dog.x + drawW * 0.13f, gY, airL, baseUnit, isFar = false, depthScale = depthScale)
+                drawPawContactShadow(canvas, dog.x - drawW * 0.22f * signA, gY, airL, baseUnit, isFar = true, depthScale = depthScale)
 
-        var bodyPitchDeg = dog.smoothTiltDeg + dog.crouchAmount * 9f - dog.brakeLean * 6.5f
-        var verticalBob = 0f
-        var spineArch = 0f // + arches spine upward (gather/play-bow), - extends spine (gallop/bound)
-        var tailDeg = sin(dog.tailPhase) * 14f
-        var neckDeg = dog.headLookPitchDeg * 0.55f - bodyPitchDeg * 0.42f
-        var earDeg = dog.earBounceDeg + sin(dog.tailPhase * 0.55f) * 3f
-
-        // 12 independent leg & paw joint angles (Android Canvas: +deg = clockwise = swings leg BACK / bends knee BACK)
-        var nHUp = 0f; var nHLo = 0f; var nHPaw = 0f
-        var fHUp = 0f; var fHLo = 0f; var fHPaw = 0f
-        var nFUp = 0f; var nFLo = 0f; var nFPaw = 0f
-        var fFUp = 0f; var fFLo = 0f; var fFPaw = 0f
-
-        when (dog.action) {
-            DogAction.DIG -> {
-                // Rapid alternating front-elbow & curled-paw clawing strokes!
-                val dA = sin(dog.digPhase)
-                val dB = sin(dog.digPhase + PI.toFloat())
-                bodyPitchDeg = 13f + dA * 2.2f
-                verticalBob = baseUnit * 0.055f
-                spineArch = 0.25f
-                nFUp = -24f + dA * 24f
-                nFLo = 26f + max(0f, -dA) * 32f
-                nFPaw = 22f + max(0f, -dA) * 26f
-                fFUp = -24f + dB * 24f
-                fFLo = 26f + max(0f, -dB) * 32f
-                fFPaw = 22f + max(0f, -dB) * 26f
-                nHUp = 10f; nHLo = -4f; nHPaw = -6f
-                fHUp = 12f; fHLo = -4f; fHPaw = -8f
-                neckDeg = 15f + dA * 4f
-                earDeg += 10f + dA * 6f
-                tailDeg = 16f + sin(dog.digPhase * 0.5f) * 15f
+                val aA = ((1f - sm) * 255f).toInt().coerceIn(0, 255)
+                val aB = (sm * 255f).toInt().coerceIn(0, 255)
+                drawTurnStripFrame(turnSlotForKey(kA), signA, aA, turnStepHopY, breathY)
+                drawTurnStripFrame(turnSlotForKey(kB), signB, aB, turnStepHopY, breathY)
+                mainPaint.alpha = 255
+                return
+            } else if (pos < 1.0f) {
+                // Smooth entry: Articulated side (+90°) -> +67.5°
+                val sm = pos * pos * (3f - 2f * pos)
+                sideAlpha = ((1f - sm) * 255f).toInt().coerceIn(0, 255)
+                edgeTurnSlot = 0
+                edgeTurnSign = startSign
+                edgeTurnAlpha = (sm * 255f).toInt().coerceIn(0, 255)
+            } else {
+                // Smooth exit: -67.5° -> Articulated target side (-90°)
+                val f = (pos - 7f).coerceIn(0f, 1f)
+                val sm = f * f * (3f - 2f * f)
+                edgeTurnSlot = 0
+                edgeTurnSign = -startSign
+                edgeTurnAlpha = ((1f - sm) * 255f).toInt().coerceIn(0, 255)
+                sideAlpha = (sm * 255f).toInt().coerceIn(0, 255)
             }
-            DogAction.PLAY_BOW -> {
-                // Low elbows with front paws flattened forward onto the ground!
-                bodyPitchDeg = 16f
-                verticalBob = baseUnit * 0.05f
-                spineArch = -0.35f
-                nFUp = -28f; nFLo = 46f; nFPaw = -30f
-                fFUp = -24f; fFLo = 42f; fFPaw = -26f
-                nHUp = 14f; nHLo = -8f; nHPaw = -10f
-                fHUp = 14f; fHLo = -8f; fHPaw = -10f
-                neckDeg = -11f
-                tailDeg = 22f + sin(dog.tailPhase * 1.45f) * 18f
-            }
-            DogAction.TUG_WAR -> {
-                // Braced lean-back stance with front & hind paws planted flat resisting pull
-                val pullWave = sin(dog.stridePhase * 1.8f + dog.tailPhase)
-                bodyPitchDeg = -10f - abs(pullWave) * 3.5f
-                verticalBob = baseUnit * 0.03f
-                nFUp = -24f; nFLo = 18f; nFPaw = 14f
-                fFUp = -20f; fFLo = 16f; fFPaw = 12f
-                nHUp = -16f; nHLo = 16f; nHPaw = 8f
-                fHUp = -12f; fHLo = 14f; fHPaw = 6f
-                neckDeg = 6f + sin(dog.digPhase * 2.2f) * 10f
-                earDeg += sin(dog.digPhase * 2.2f) * 12f
-                tailDeg = 12f + sin(dog.tailPhase * 1.5f) * 14f
-            }
-            DogAction.PEE -> {
-                // Smooth Chow cocked near hind leg with relaxed hanging paw
-                val pAmt = dog.peeStreamProgress.coerceIn(0f, 1f)
-                bodyPitchDeg = -5f * pAmt
-                nHUp = -46f * pAmt
-                nHLo = 36f * pAmt
-                nHPaw = 24f * pAmt
-                fHUp = 6f * pAmt; fHLo = -4f * pAmt; fHPaw = -2f * pAmt
-                tailDeg = 10f + sin(dog.tailPhase) * 6f
-            }
-            DogAction.JUMP -> {
-                // 4-PHASE NATURAL ATHLETIC DOG BOUND driven by jumpVyNorm (-1 takeoff -> 0 apex -> +1 landing reach)!
-                val vN = dog.jumpVyNorm.coerceIn(-1f, 1f)
-                bodyPitchDeg = dog.bodyPitchDeg // Properly nose-UP (-deg) on takeoff, level at apex, nose-DOWN (+deg) on descent!
-                val takeoff = (-vN).coerceIn(0f, 1f)
-                val landing = vN.coerceIn(0f, 1f)
-                val apex = (1f - abs(vN)).coerceIn(0f, 1f)
-
-                spineArch = apex * 0.35f - takeoff * 0.25f
-
-                // Front legs: tucked neatly under chest on takeoff & apex, reaching forward & opening paws on landing!
-                nFUp = -28f * takeoff - 22f * apex - 26f * landing
-                nFLo = 44f * takeoff + 38f * apex + 8f * landing
-                nFPaw = 36f * takeoff + 30f * apex - 14f * landing
-
-                fFUp = -22f * takeoff - 16f * apex - 20f * landing
-                fFLo = 38f * takeoff + 34f * apex + 12f * landing
-                fFPaw = 32f * takeoff + 26f * apex - 10f * landing
-
-                // Hind legs: pushing off fully on takeoff, trailing gracefully at apex, gathering underneath for landing!
-                nHUp = 32f * takeoff + 24f * apex - 12f * landing
-                nHLo = -14f * takeoff - 4f * apex + 22f * landing
-                nHPaw = -20f * takeoff - 10f * apex + 16f * landing
-
-                fHUp = 26f * takeoff + 18f * apex - 8f * landing
-                fHLo = -10f * takeoff - 2f * apex + 18f * landing
-                fHPaw = -16f * takeoff - 8f * apex + 14f * landing
-
-                earDeg += -12f * takeoff - 6f * apex + 10f * landing
-                tailDeg = -14f * takeoff - 8f * apex + 10f * landing
-            }
-            else -> {
-                if (walkMoveAmt > 0.04f) {
-                    // Smooth Biomechanical Quadruped Gait:
-                    // gB=0.0 -> 4-beat lateral walk (RL -> FL -> RR -> FR)
-                    // gB=0.5 -> 2-beat diagonal trot (nF+fH, fF+nH)
-                    // gB=1.0 -> athletic rotary gallop/bound
-                    val walkToTrot = (gB * 2f).coerceIn(0f, 1f)
-                    val trotToGallop = ((gB - 0.5f) * 2f).coerceIn(0f, 1f)
-
-                    val phNF = sp
-                    val phFF = sp + PI.toFloat() * (1f - trotToGallop * 0.78f)
-                    val phNH = sp + (4.712f * (1f - walkToTrot) + PI.toFloat() * walkToTrot) * (1f - trotToGallop) + 2.65f * trotToGallop
-                    val phFH = sp + (1.571f * (1f - walkToTrot) + 0.0f * walkToTrot) * (1f - trotToGallop) + 3.25f * trotToGallop
-
-                    val swingAmpF = (18f + gB * 15f) * walkMoveAmt
-                    val swingAmpH = (17f + gB * 15f) * walkMoveAmt
-
-                    // Helper inline: 3-joint front leg (stance keeps paw flat on floor; swing bends elbow & flexes wrist back!)
-                    fun solveFrontLeg(ph: Float): Triple<Float, Float, Float> {
-                        val s = sin(ph) // -1 forward reach, +1 rear push-off (note: -deg rotates leg forward!)
-                        val c = cos(ph) // +1 moving back (stance), -1 moving forward (swing recovery!)
-                        val swingLift = max(0f, -c) // 0 during ground stance, 1 at peak mid-air swing
-                        val reachOut = max(0f, -s)  // reaching forward just before plant
-                        val pushOff = max(0f, s)    // trailing behind at push-off
-
-                        val up = s * swingAmpF
-                        val lo = (swingLift * (28f + gB * 18f) - reachOut * (8f + gB * 4f)) * walkMoveAmt
-                        // During ground stance (swingLift ~ 0), paw counter-rotates flat against the floor!
-                        // During swing-through (swingLift > 0), wrist flexes gracefully backward!
-                        val flatStancePaw = -(up + lo) * 0.85f - pushOff * 12f * walkMoveAmt
-                        val swingFlexPaw = (26f + gB * 14f) * swingLift * walkMoveAmt
-                        val paw = flatStancePaw * (1f - swingLift) + swingFlexPaw * swingLift
-                        return Triple(up, lo, paw)
-                    }
-
-                    // Helper inline: 3-joint hind leg (natural hock flexion + rolling toe push-off + swing tuck!)
-                    fun solveHindLeg(ph: Float): Triple<Float, Float, Float> {
-                        val s = sin(ph)
-                        val c = cos(ph)
-                        val swingLift = max(0f, -c)
-                        val pushOff = max(0f, s)
-
-                        val up = s * swingAmpH
-                        val lo = (swingLift * (20f + gB * 14f) - pushOff * (10f + gB * 8f)) * walkMoveAmt
-                        val flatStancePaw = -(up + lo) * 0.82f - pushOff * (14f + gB * 8f) * walkMoveAmt
-                        val swingFlexPaw = (18f + gB * 12f) * swingLift * walkMoveAmt
-                        val paw = flatStancePaw * (1f - swingLift) + swingFlexPaw * swingLift
-                        return Triple(up, lo, paw)
-                    }
-
-                    val nf = solveFrontLeg(phNF); nFUp = nf.first; nFLo = nf.second; nFPaw = nf.third
-                    val ff = solveFrontLeg(phFF); fFUp = ff.first; fFLo = ff.second; fFPaw = ff.third
-                    val nh = solveHindLeg(phNH);  nHUp = nh.first; nHLo = nh.second; nHPaw = nh.third
-                    val fh = solveHindLeg(phFH);  fHUp = fh.first; fHLo = fh.second; fHPaw = fh.third
-
-                    // Natural vertical trot/gallop bounce & spine flexion/extension
-                    val bobWave = if (gB > 0.55f) -abs(sin(sp)) else -abs(sin(sp)) * 0.7f
-                    verticalBob = bobWave * baseUnit * (0.036f + gB * 0.048f) * walkMoveAmt
-                    bodyPitchDeg += sin(sp) * (2.0f + gB * 4.2f) * walkMoveAmt
-                    spineArch = sin(sp + 0.5f) * (0.14f + gB * 0.28f) * walkMoveAmt
-                    earDeg += cos(sp) * (4f + gB * 7f) * walkMoveAmt
-                }
+        } else if (dog.frontLookBlend > 0.02f && turnStrip != null && !turnStrip.isRecycled) {
+            // Casual friendly idle glance toward user smoothly through +67.5° -> +45°!
+            val dirSign = if (dog.facing >= 0f) 1f else -1f
+            val pos = dog.frontLookBlend.coerceIn(0f, 1f) * 2f
+            val breathY = 1f + sin(dog.breathPhase) * 0.012f
+            if (pos >= 1.0f) {
+                val f = (pos - 1f).coerceIn(0f, 1f)
+                val sm = f * f * (3f - 2f * f)
+                val gY = dog.groundY + dog.laneOffsetY
+                val airL = max(0f, dog.groundY - dog.y)
+                drawPawContactShadow(canvas, dog.x - drawW * 0.13f, gY, airL, baseUnit, isFar = false, depthScale = depthScale)
+                drawPawContactShadow(canvas, dog.x + drawW * 0.13f, gY, airL, baseUnit, isFar = false, depthScale = depthScale)
+                drawTurnStripFrame(0, dirSign, ((1f - sm) * 255f).toInt(), 0f, breathY)
+                drawTurnStripFrame(1, dirSign, (sm * 255f).toInt(), 0f, breathY)
+                mainPaint.alpha = 255
+                return
+            } else {
+                val sm = pos * pos * (3f - 2f * pos)
+                sideAlpha = ((1f - sm) * 255f).toInt().coerceIn(0, 255)
+                edgeTurnSlot = 0
+                edgeTurnSign = dirSign
+                edgeTurnAlpha = (sm * 255f).toInt().coerceIn(0, 255)
             }
         }
 
-        // Pre-jump anticipation crouch overlay (coils knees/elbows down while keeping paws flat on the floor!)
-        val prep = dog.jumpAnticipation.coerceIn(0f, 1f)
-        if (prep > 0.02f) {
-            verticalBob += prep * baseUnit * 0.085f
-            bodyPitchDeg += prep * 6.5f
-            spineArch += prep * 0.35f
-            nFUp -= prep * 14f; nFLo += prep * 26f; nFPaw -= prep * 12f
-            fFUp -= prep * 12f; fFLo += prep * 24f; fFPaw -= prep * 12f
-            nHUp -= prep * 16f; nHLo += prep * 26f; nHPaw -= prep * 10f
-            fHUp -= prep * 14f; fHLo += prep * 24f; fHPaw -= prep * 10f
-            neckDeg -= prep * 6f
-            earDeg -= prep * 8f
-        }
-
-        // Expressive Barking overlay (works standalone OR excitedly mid-play!)
+        // ---- SOLVE 60-120 FPS ARTICULATED RIG POSE (SHARED WITH WORLD MOUTH COORDINATES!) ----
+        solveArticulatedPose(dog, spec, baseUnit, poseOut)
+        val bodyPitchDeg = poseOut.bodyPitchDeg
+        val bodyPivotX = poseOut.bodyPivotX
+        val bodyPivotY = poseOut.bodyPivotY
+        val spineArch = poseOut.spineArch
+        val tailDeg = poseOut.tailDeg
+        val neckDeg = poseOut.neckDeg
+        val earDeg = poseOut.earDeg
+        val nHUp = poseOut.nHUp; val nHLo = poseOut.nHLo; val nHPaw = poseOut.nHPaw
+        val fHUp = poseOut.fHUp; val fHLo = poseOut.fHLo; val fHPaw = poseOut.fHPaw
+        val nFUp = poseOut.nFUp; val nFLo = poseOut.nFLo; val nFPaw = poseOut.nFPaw
+        val fFUp = poseOut.fFUp; val fFLo = poseOut.fFLo; val fFPaw = poseOut.fFPaw
+        val faceSign = poseOut.faceSign
+        val squashX = poseOut.squashX
+        val squashY = poseOut.squashY
+        val bodyOriginY = poseOut.bodyOriginY
         val bp = dog.barkPulse.coerceIn(0f, 1f)
-        if (bp > 0.02f) {
-            neckDeg -= bp * 10f
-            earDeg -= bp * 12f
-            bodyPitchDeg -= bp * 4.0f
-            tailDeg += sin(dog.tailPhase * 1.6f) * 10f * bp
-        }
 
-        // Landing absorption knee-bend cushion (paws stay planted flat while body absorbs weight!)
-        val ls = dog.landSquash.coerceIn(0f, 1f)
-        if (ls > 0.02f) {
-            verticalBob += ls * baseUnit * 0.06f
-            nFUp -= ls * 8f; nFLo += ls * 16f; nFPaw -= ls * 8f
-            fFUp -= ls * 8f; fFLo += ls * 16f; fFPaw -= ls * 8f
-            nHUp -= ls * 10f; nHLo += ls * 16f; nHPaw -= ls * 6f
-            fHUp -= ls * 10f; fHLo += ls * 16f; fHPaw -= ls * 6f
-        }
-
-        // Gentle 3D turnaround perspective transition (no flat paper-card squish!)
-        val faceSign = if (turnT < 0.5f) {
-            if (dog.turnStartFacing >= 0f) 1f else -1f
-        } else {
-            if (dog.facing >= 0f) 1f else -1f
-        }
-        val turnPerspX = if (turnT < 0.999f) {
-            1f - sin(turnT * PI.toFloat()) * 0.16f
-        } else 1f
-
-        val breathMult = if (dog.action == DogAction.IDLE) 1f + sin(dog.breathPhase) * 0.013f else 1f
-        val squashY = ((1f - ls * 0.07f - prep * 0.06f) * breathMult).coerceIn(0.86f, 1.07f)
-        val squashX = (1f / squashY.coerceAtLeast(0.80f)) * turnPerspX
-        val crouchLiftY = dog.crouchAmount * drawH * 0.042f
-
-        val bodyOriginY = dog.y + dog.laneOffsetY + verticalBob + turnStepHopY + crouchLiftY
         val floorPlaneY = dog.groundY + dog.laneOffsetY
         val airLiftBody = max(0f, dog.groundY - dog.y)
 
@@ -1348,15 +1639,13 @@ class RealisticDogRenderer {
             projectPawShadow(lx(spec.nShX), ly(spec.nShY), lx(spec.nElbX), ly(spec.nElbY), lx(spec.nWriX), ly(spec.nWriY), nFUp, nFLo, nFPaw, isFar = false)
         }
 
-        // Cross-fade alpha when transitioning into/out of true 3D front-3/4 turnaround view
-        val sideAlpha = ((1f - frontMix) * 255f).toInt().coerceIn(0, 255)
-        val frontAlpha = (frontMix * 255f).toInt().coerceIn(0, 255)
-
         if (sideAlpha > 6) {
             canvas.save()
             canvas.translate(dog.x, bodyOriginY)
             canvas.scale(faceSign * squashX, squashY)
-            canvas.rotate(bodyPitchDeg, 0f, ly(0.55f))
+            if (abs(bodyPitchDeg) > 0.1f) {
+                canvas.rotate(bodyPitchDeg, bodyPivotX, bodyPivotY)
+            }
 
             dstRect.set(-drawW * 0.5f, -drawH * 0.94f, drawW * 0.5f, drawH * 0.06f)
             mainPaint.alpha = sideAlpha
@@ -1392,21 +1681,21 @@ class RealisticDogRenderer {
             // 1. Tail
             drawPart(CELL_TAIL, lx(spec.tailX), ly(spec.tailY), tailDeg, mainPaint)
 
-            // 2. Far Hind 3-Joint Leg (recessed cooler/darker 3D depth!)
+            // 2. Far Hind 3-Joint Leg
             drawThreeJointLeg(
                 CELL_FH_UP, CELL_FH_LO, CELL_FH_PAW,
                 lx(spec.fHipX), ly(spec.fHipY), lx(spec.fHockX), ly(spec.fHockY), lx(spec.fAnkX), ly(spec.fAnkY),
                 fHUp, fHLo, fHPaw, farPaint
             )
 
-            // 3. Far Front 3-Joint Leg (recessed cooler/darker 3D depth!)
+            // 3. Far Front 3-Joint Leg
             drawThreeJointLeg(
                 CELL_FF_UP, CELL_FF_LO, CELL_FF_PAW,
                 lx(spec.fShX), ly(spec.fShY), lx(spec.fElbX), ly(spec.fElbY), lx(spec.fWriX), ly(spec.fWriY),
                 fFUp, fFLo, fFPaw, farPaint
             )
 
-            // 4. Flexible 6x4 Spine/Torso Mesh (spine arch/extend + bark stomach tuck + gentle breathing!)
+            // 4. Flexible 6x4 Spine/Torso Mesh
             if (dog.action == DogAction.PEE && dog.peeStreamProgress > 0.05f) {
                 val pStartX = lx(spec.nHipX) + drawW * 0.04f
                 val pStartY = ly(spec.nHipY) + drawH * 0.09f
@@ -1446,65 +1735,116 @@ class RealisticDogRenderer {
                 nFUp, nFLo, nFPaw, mainPaint
             )
 
-            // 7. Articulated Head, Seamless 3D Open-Mouth & Wet Tongue, Hinged Jaw, Pixel-Locked 3D Blinking Eyelids & Spring Ear!
+            // 7. Articulated Head, True 3D Jaw-Clamped Holding, Blinking Eyelids & Spring Ear!
             canvas.save()
             canvas.rotate(neckDeg, lx(spec.neckX), ly(spec.neckY))
             val jx = lx(spec.jawX)
             val jy = ly(spec.jawY)
+            val bx = lx(spec.biteX)
+            val by = ly(spec.biteY)
             val tipX = lx(spec.jawTipX)
             val tipY = ly(spec.jawTipY)
 
-            // Base pristine 3D Head (open eyes, resting smile, near ear separated)
+            // Base pristine 3D Head
             drawPart(CELL_HEAD, 0f, 0f, 0f, mainPaint)
 
-            // Seamless 3D Open-Mouth & Panting Tongue Overlay (Cell 16 — zero white cutout box!)
-            val mouthOpen = dog.jawOpen.coerceIn(0f, 1f)
-            if (mouthOpen > 0.04f) {
-                val pantBobY = if (dog.action == DogAction.RUN || dog.action == DogAction.WALK || dog.action == DogAction.PLAY_BOW) {
-                    sin(dog.breathPhase * 2.2f) * baseUnit * 0.012f * mouthOpen
-                } else 0f
-                val mouthSmooth = (mouthOpen * mouthOpen * (3f - 2f * mouthOpen)).coerceIn(0f, 1f)
-                val prevA = mainPaint.alpha
-                mainPaint.alpha = (prevA * mouthSmooth).toInt().coerceIn(0, 255)
-                canvas.save()
-                canvas.translate(0f, pantBobY)
-                drawPart(CELL_MOUTH_OPEN, 0f, 0f, 0f, mainPaint)
-                canvas.restore()
+            val isHoldingItem = dog.hasBoneInMouth || dog.holdingToy
+            if (isHoldingItem) {
+                // TRUE 3D JAW-SANDWICH DEPTH ORDER:
+                // 1) Dark inner-mouth cavity behind held item (suppresses panting tongue!)
+                mouthInnerPaint.alpha = (232 * (sideAlpha / 255f)).toInt().coerceIn(0, 236)
+                rect.set(jx - drawW * 0.008f, jy - drawH * 0.015f, bx + drawW * 0.032f, by + drawH * 0.040f)
+                canvas.drawOval(rect, mouthInnerPaint)
 
-                // Extra mechanical jaw hinge drop during vigorous barking & chewing (Cell 17)!
-                val activeJawDrop = max(bp * 13f, if (dog.action == DogAction.CHEW_BONE) abs(sin(dog.chewPhase)) * 10f else 0f)
-                if (activeJawDrop > 0.8f) {
-                    mainPaint.alpha = prevA
-                    drawPart(CELL_JAW_LOWER, jx, jy, activeJawDrop, mainPaint)
+                // 2) Clean lower jaw chin dropped underneath to match held item thickness!
+                val holdJawDrop = when {
+                    dog.hasBoneInMouth -> 10f + abs(sin(dog.chewPhase)) * 5.5f
+                    dog.heldToyType == ToyType.TENNIS_BALL -> 14.5f
+                    dog.heldToyType == ToyType.SQUEAKY_PLUSH -> 11.5f + abs(sin(dog.digPhase * 1.4f)) * 2.5f
+                    else -> 10f
                 }
-                mainPaint.alpha = prevA
-            }
+                drawPart(CELL_JAW_LOWER, jx, jy, holdJawDrop, mainPaint)
 
-            // Held Bone or Toy nestled cleanly at muzzle jaws!
-            if (dog.hasBoneInMouth) {
-                drawBone(canvas, tipX + baseUnit * 0.03f, tipY + baseUnit * 0.04f, 14f, baseUnit * 0.30f, sideAlpha / 255f)
-            } else if (dog.holdingToy) {
-                if (dog.heldToyType == ToyType.TENNIS_BALL) {
-                    val br = baseUnit * 0.125f
-                    val bx = tipX - br * 0.12f
-                    val by = tipY + br * 0.22f
-                    canvas.drawCircle(bx, by, br, ballYellowPaint)
-                    ballSeamPaint.strokeWidth = max(1.3f, baseUnit * 0.030f)
-                    rect.set(bx - br * 0.9f, by - br * 0.5f, bx + br * 0.9f, by + br * 0.5f)
-                    canvas.drawArc(rect, -30f, 150f, false, ballSeamPaint)
+                // 3) 3D Held Prop clamped squarely inside the jaws at (bx, by)!
+                if (dog.hasBoneInMouth) {
+                    val boneW = drawW * 0.28f
+                    drawBone(canvas, bx + drawW * 0.012f, by + drawH * 0.014f, 10f + sin(dog.chewPhase) * 4f, boneW, sideAlpha / 255f)
+                } else if (dog.heldToyType == ToyType.TENNIS_BALL) {
+                    val bDiam = drawW * 0.145f
+                    val br = bDiam * 0.5f
+                    val bmp = tennisBallBitmap
+                    if (bmp != null && !bmp.isRecycled) {
+                        srcRect.set(0, 0, bmp.width, bmp.height)
+                        boneDstRect.set(bx - br * 0.92f, by - br * 0.80f, bx + br * 1.08f, by + br * 1.20f)
+                        mainPaint.alpha = sideAlpha
+                        canvas.drawBitmap(bmp, srcRect, boneDstRect, mainPaint)
+                    } else {
+                        canvas.drawCircle(bx, by + br * 0.15f, br, ballYellowPaint)
+                    }
                 } else if (dog.heldToyType == ToyType.SQUEAKY_PLUSH) {
-                    val rx = baseUnit * 0.20f
-                    val ry = baseUnit * 0.11f
+                    val pw = drawW * 0.255f
+                    val bmp = squeakyPlushBitmap
+                    val ph = if (bmp != null && bmp.width > 0) pw * (bmp.height.toFloat() / bmp.width.toFloat()) else pw * 0.65f
                     canvas.save()
-                    canvas.translate(tipX + rx * 0.15f, tipY + ry * 0.22f)
-                    canvas.rotate(18f + sin(dog.digPhase * 2f) * 24f)
-                    rect.set(-rx, -ry, rx, ry)
-                    canvas.drawRoundRect(rect, ry * 0.9f, ry * 0.9f, plushTealPaint)
+                    canvas.translate(bx + drawW * 0.012f, by + drawH * 0.018f)
+                    canvas.rotate(14f + sin(dog.digPhase * 1.8f) * 16f)
+                    if (bmp != null && !bmp.isRecycled) {
+                        srcRect.set(0, 0, bmp.width, bmp.height)
+                        boneDstRect.set(-pw * 0.5f, -ph * 0.5f, pw * 0.5f, ph * 0.5f)
+                        mainPaint.alpha = sideAlpha
+                        canvas.drawBitmap(bmp, srcRect, boneDstRect, mainPaint)
+                    }
+                    canvas.restore()
+                } else if (dog.heldToyType == ToyType.ROPE_TUG && dog.action != DogAction.TUG_WAR) {
+                    // Single-dog rope carry: braided 3D rope clamped inside jaws & draping DOWN-FORWARD away from face!
+                    val bmp = ropeTugBitmap
+                    val rw = drawW * 0.40f
+                    val rh = if (bmp != null && bmp.width > 0) rw * (bmp.height.toFloat() / bmp.width.toFloat()) else rw * 0.36f
+                    canvas.save()
+                    canvas.translate(bx, by)
+                    canvas.rotate(56f + sin(dog.stridePhase) * 8f)
+                    if (bmp != null && !bmp.isRecycled) {
+                        srcRect.set(0, 0, bmp.width, bmp.height)
+                        // Anchor upper braided segment inside bite (x=0) so bulk drapes cleanly downward-forward!
+                        boneDstRect.set(-rw * 0.18f, -rh * 0.48f, rw * 0.82f, rh * 0.52f)
+                        mainPaint.alpha = sideAlpha
+                        canvas.drawBitmap(bmp, srcRect, boneDstRect, mainPaint)
+                    }
                     canvas.restore()
                 }
+
+                // 4) Soft ambient contact shadow cast by upper lip onto top edge of held prop
+                lipShadowPaint.alpha = (110 * (sideAlpha / 255f)).toInt().coerceIn(0, 120)
+                rect.set(bx - drawW * 0.055f, by - drawH * 0.012f, bx + drawW * 0.065f, by + drawH * 0.024f)
+                canvas.drawOval(rect, lipShadowPaint)
+
+                // 5) Crisp 3D Upper Muzzle & Upper Lip Cap (Cell 23) ON TOP!
+                drawPart(CELL_UPPER_MUZZLE_CAP, 0f, 0f, 0f, mainPaint)
+            } else {
+                // Seamless 3D Open-Mouth & Wet Tongue Overlay (Cell 16) for normal panting/barking!
+                val mouthOpen = dog.jawOpen.coerceIn(0f, 1f)
+                if (mouthOpen > 0.04f) {
+                    val pantBobY = if (dog.action == DogAction.RUN || dog.action == DogAction.WALK || dog.action == DogAction.PLAY_BOW) {
+                        sin(dog.breathPhase * 2.2f) * baseUnit * 0.012f * mouthOpen
+                    } else 0f
+                    val mouthSmooth = (mouthOpen * mouthOpen * (3f - 2f * mouthOpen)).coerceIn(0f, 1f)
+                    val prevA = mainPaint.alpha
+                    mainPaint.alpha = (prevA * mouthSmooth).toInt().coerceIn(0, 255)
+                    canvas.save()
+                    canvas.translate(0f, pantBobY)
+                    drawPart(CELL_MOUTH_OPEN, 0f, 0f, 0f, mainPaint)
+                    canvas.restore()
+
+                    val activeJawDrop = max(bp * 12f, if (dog.action == DogAction.CHEW_BONE) abs(sin(dog.chewPhase)) * 9f else 0f)
+                    if (activeJawDrop > 0.8f) {
+                        mainPaint.alpha = prevA
+                        drawPart(CELL_JAW_LOWER, jx, jy, activeJawDrop, mainPaint)
+                    }
+                    mainPaint.alpha = prevA
+                }
             }
 
-            // Pixel-Locked 3D Sculpted Blinking Eyelids (Cell 15 — smooth top-down lid glide over both eyes!)
+            // Pixel-Locked 3D Sculpted Blinking Eyelids (Cell 15)
             val blink = dog.blinkAmount.coerceIn(0f, 1f)
             if (blink > 0.02f) {
                 val eyeTop = ly(spec.eyeTopY) - drawH * 0.012f
@@ -1534,21 +1874,9 @@ class RealisticDogRenderer {
             canvas.restore()
         }
 
-        // Smoothly cross-fade True 3D Front-3/4 Turnaround View (Cell 19) during transition edges!
-        if (frontAlpha > 6) {
-            canvas.save()
-            canvas.translate(dog.x, dog.y + dog.laneOffsetY + turnStepHopY)
-            canvas.scale(faceSign, squashY)
-            srcRect.set(
-                (CELL_TURN_FRONT % RIG_COLS) * cellSize,
-                (CELL_TURN_FRONT / RIG_COLS) * cellSize,
-                (CELL_TURN_FRONT % RIG_COLS + 1) * cellSize,
-                (CELL_TURN_FRONT / RIG_COLS + 1) * cellSize
-            )
-            dstRect.set(-drawW * 0.5f, -drawH * 0.94f, drawW * 0.5f, drawH * 0.06f)
-            mainPaint.alpha = frontAlpha
-            canvas.drawBitmap(sheet, srcRect, dstRect, mainPaint)
-            canvas.restore()
+        // Smooth edge cross-fade into/out of +67.5° turnaround frame at turn entry/exit!
+        if (edgeTurnSlot >= 0 && edgeTurnAlpha > 6) {
+            drawTurnStripFrame(edgeTurnSlot, edgeTurnSign, edgeTurnAlpha, turnStepHopY, squashY)
         }
 
         mainPaint.alpha = 255
@@ -1559,6 +1887,8 @@ class RealisticDogRenderer {
         private const val RIG_COLS = 5
         private const val MESH_COLS = 6
         private const val MESH_ROWS = 4
+        private const val ROPE_MESH_COLS = 10
+        private const val BED_DRAG_SCALE = 1.18f
 
         private const val CELL_TAIL = 0
         private const val CELL_FH_UP = 1
@@ -1581,6 +1911,8 @@ class RealisticDogRenderer {
         private const val CELL_EAR = 18
         private const val CELL_TURN_FRONT = 19
         private const val CELL_SLEEP = 20
+        private const val CELL_UPPER_MUZZLE_CAP = 23
+        private const val CELL_BED_DRAG = 24
     }
 
     private fun strideAngleForAction(
