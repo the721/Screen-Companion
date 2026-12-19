@@ -14,7 +14,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.screencompanions.app.data.CompanionPreferences
-import com.screencompanions.app.engine.CompanionStageView
+import com.screencompanions.app.engine.CompanionStageHost
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.VisibilityState
 import com.screencompanions.app.scanner.HomeIconScanner
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 class CompanionAccessibilityService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
-    private var stageView: CompanionStageView? = null
+    private var stageHost: CompanionStageHost? = null
     private var visibilityGuard: VisibilityGuard? = null
     private var homeIconScanner: HomeIconScanner? = null
     private var serviceScope: CoroutineScope? = null
@@ -49,8 +49,8 @@ class CompanionAccessibilityService : AccessibilityService() {
         val scanner = HomeIconScanner(this).also { it.refreshDefaultLauncher() }
         homeIconScanner = scanner
 
-        val stage = CompanionStageView(this)
-        stageView = stage
+        val stage = CompanionStageHost(this)
+        stageHost = stage
 
         val guard = VisibilityGuard(
             context = this,
@@ -111,7 +111,7 @@ class CompanionAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun attachTrustedPassthroughOverlay(stage: CompanionStageView) {
+    private fun attachTrustedPassthroughOverlay(stage: CompanionStageHost) {
         val wm = windowManager ?: return
 
         val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -126,7 +126,8 @@ class CompanionAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -170,7 +171,7 @@ class CompanionAccessibilityService : AccessibilityService() {
             density = density
         )
         CompanionRuntimeBus.updateScreenMetrics(metrics)
-        stageView?.updateScreenMetrics(metrics)
+        stageHost?.updateScreenMetrics(metrics)
     }
 
     private fun dispatchCurrentWindowSnapshot(event: AccessibilityEvent?) {
@@ -238,11 +239,11 @@ class CompanionAccessibilityService : AccessibilityService() {
         homeIconScanner?.destroy()
         homeIconScanner = null
 
-        stageView?.let { view ->
-            view.destroy()
-            runCatching { windowManager?.removeViewImmediate(view) }
+        stageHost?.let { host ->
+            host.destroy()
+            runCatching { windowManager?.removeViewImmediate(host) }
         }
-        stageView = null
+        stageHost = null
         windowManager = null
     }
 

@@ -1,4 +1,6 @@
 -keep class com.screencompanions.app.ui.MainActivity { *; }
 -keep class com.screencompanions.app.service.CompanionAccessibilityService { *; }
 -keep class com.screencompanions.app.ui.QuickPauseTileService { *; }
+-keep class com.google.android.filament.** { *; }
+-dontwarn com.google.android.filament.**
 -dontwarn kotlinx.coroutines.**

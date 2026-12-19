@@ -11,6 +11,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.Choreographer
 import android.view.View
+import com.screencompanions.app.characters.dogpack.DogPackCharacterPack
+import com.screencompanions.app.characters.dogpack.filament.DogPack3DRenderBridge
 import com.screencompanions.app.model.ScreenMetrics
 import com.screencompanions.app.model.StageCommand
 import com.screencompanions.app.model.StageCommandEnvelope
@@ -23,7 +25,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-class CompanionStageView(context: Context) : View(context), Choreographer.FrameCallback {
+class CompanionStageView(
+    context: Context,
+    private var renderBridge: DogPack3DRenderBridge? = null
+) : View(context), Choreographer.FrameCallback {
+
+    private var onRender3DFrame: ((Long) -> Unit)? = null
+    private var onDogPack3DActiveChanged: ((Boolean) -> Unit)? = null
+    private var lastDogPack3DActive: Boolean = false
 
     private val stageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -65,12 +74,39 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
 
     init {
         CompanionRuntimeBus.appContext = context.applicationContext
+        renderBridge?.let { DogPackCharacterPack.attachRenderBridge(it) }
         setWillNotDraw(false)
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
 
         observeRuntimeStreams()
+    }
+
+    fun attachFilamentHost(
+        bridge: DogPack3DRenderBridge?,
+        onRenderFrame: ((Long) -> Unit)?,
+        onDogPackActiveChanged: ((Boolean) -> Unit)?
+    ) {
+        renderBridge = bridge
+        onRender3DFrame = onRenderFrame
+        onDogPack3DActiveChanged = onDogPackActiveChanged
+        DogPackCharacterPack.attachRenderBridge(bridge)
+        syncDogPack3DActiveState()
+    }
+
+    private fun isDogPackSpotlightActive(): Boolean {
+        if (spotlightActorId != DogPackCharacterPack.PACK_ID) return false
+        val actor = activeActors[DogPackCharacterPack.PACK_ID] ?: return false
+        return currentVisibility.shouldRender || !actor.isOffScreenExited()
+    }
+
+    private fun syncDogPack3DActiveState() {
+        val activeNow = isDogPackSpotlightActive() && visibility == VISIBLE
+        if (activeNow != lastDogPack3DActive) {
+            lastDogPack3DActive = activeNow
+            onDogPack3DActiveChanged?.invoke(activeNow)
+        }
     }
 
     fun updateScreenMetrics(metrics: ScreenMetrics) {
@@ -88,6 +124,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         if (resetEntrance) {
             activeActors[targetId]?.resetForWakeEntrance(world, effectiveScale)
         }
+        syncDogPack3DActiveState()
     }
 
     private fun isBusySpecialScene(actor: CharacterActor): Boolean {
@@ -136,6 +173,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             invalidate()
         }
         syncMotionSensor()
+        syncDogPack3DActiveState()
     }
 
     override fun doFrame(frameTimeNanos: Long) {
@@ -187,8 +225,14 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
                 a.onHiddenReset()
             }
             visibility = GONE
+            syncDogPack3DActiveState()
             postInvalidate()
             return
+        }
+
+        if (isDogPackSpotlightActive()) {
+            syncDogPack3DActiveState()
+            onRender3DFrame?.invoke(frameTimeNanos)
         }
 
         choreographer.postFrameCallback(this)
@@ -217,6 +261,13 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         mainHandler.removeCallbacksAndMessages(null)
         stageScope.cancel()
         activeActors.clear()
+        if (lastDogPack3DActive) {
+            lastDogPack3DActive = false
+            onDogPack3DActiveChanged?.invoke(false)
+        }
+        onRender3DFrame = null
+        onDogPack3DActiveChanged = null
+        renderBridge = null
     }
 
     private fun syncMotionSensor() {
@@ -333,6 +384,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
         }
 
         visibility = VISIBLE
+        syncDogPack3DActiveState()
         currentSpotlightActor()?.executeStageCommand(
             command = cmd,
             world = world,
@@ -379,6 +431,7 @@ class CompanionStageView(context: Context) : View(context), Choreographer.FrameC
             forceRestartFrameLoop()
             startWatchdog()
         }
+        syncDogPack3DActiveState()
         invalidate()
     }
 

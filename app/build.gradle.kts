@@ -16,12 +16,20 @@ android {
         applicationId = "com.screencompanions.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = (ciRunNumber ?: 1) + 30
-        versionName = if (ciRunNumber != null) "3.0.$ciRunNumber" else "3.0.0"
+        versionCode = (ciRunNumber ?: 1) + 40
+        versionName = if (ciRunNumber != null) "4.0.$ciRunNumber" else "4.0.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
         }
+    }
+
+    androidResources {
+        noCompress += listOf("glb", "ktx")
     }
 
     signingConfigs {
@@ -105,4 +113,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Google Filament 1.70.0 real-time 3D PBR + glTF 2.0 runtime (compileSdk 35 compatible!)
+    implementation("com.google.android.filament:filament-android:1.70.0")
+    implementation("com.google.android.filament:gltfio-android:1.70.0")
+    implementation("com.google.android.filament:filament-utils-android:1.70.0")
 }
